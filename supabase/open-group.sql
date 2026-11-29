@@ -36,9 +36,6 @@ grant execute on function public.my_shared_groups() to authenticated;
 
 drop policy if exists "Group members remove shared expenses" on public.shared_expenses;
 drop policy if exists "Authors remove own shared expenses" on public.shared_expenses;
-create policy "Authors remove own shared expenses"
+create policy "Group members remove shared expenses"
   on public.shared_expenses for delete to authenticated
-  using (
-    private.is_shared_group_member(group_id)
-    and created_by = (select auth.uid())
-  );
+  using (private.is_shared_group_member(group_id));

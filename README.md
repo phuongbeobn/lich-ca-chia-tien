@@ -7,7 +7,7 @@
 - Lịch ca ngày/đêm theo chu kỳ làm 12 tiếng, nghỉ 24 tiếng; đồng hồ dùng múi giờ Việt Nam.
 - Theo dõi ca tiếp theo, ngày nghỉ lễ và các mốc giờ vào/ra theo từng ngày.
 - Ghi khoản chi của Phương, Dũng, Dương; chia đều và làm tròn số tiền hiển thị theo nghìn đồng.
-- Người đăng nhập bằng email sẽ tự vào quỹ công khai; mọi tài khoản đều có thể xem và thêm khoản chi. Mỗi người chỉ xóa được khoản do mình ghi.
+- Người đăng nhập bằng email sẽ tự vào quỹ công khai; mọi tài khoản đều có thể xem, thêm và xóa khoản chi trong quỹ.
 - Khoản chi được lưu trong Supabase và cập nhật trực tiếp trên các thiết bị.
 - Trước khi cấu hình Supabase, trang giữ chế độ lưu cục bộ và báo rõ rằng dữ liệu chưa được đồng bộ. Khoản chi cũ có thể được nhập vào nhóm sau khi kết nối.
 
@@ -32,7 +32,11 @@ Mở `index.html` trong trình duyệt.
 
 ### Mở nhóm đã cài đặt trước đây
 
-Trong SQL Editor, chạy `supabase/open-group.sql`. Tác vụ này bỏ mã mời cũ, tự thêm mọi tài khoản đã đăng nhập vào quỹ chung và giới hạn xóa ở các khoản do chính tài khoản đó ghi. Sau đó bất kỳ tài khoản mới nào cũng có thể xem và thêm khoản chi.
+Trong SQL Editor, chạy `supabase/open-group.sql`. Tác vụ này bỏ mã mời cũ và tự thêm mọi tài khoản đã đăng nhập vào quỹ chung.
+
+### Cho mọi thành viên xóa khoản chi
+
+Nếu quỹ đã được triển khai trước đó, mở Supabase → SQL Editor → New query, dán nội dung `supabase/allow-group-expense-deletion.sql` rồi bấm **Run**. Sau khi áp dụng, mọi tài khoản đã đăng nhập vào quỹ có thể xóa khoản chi của nhau. Xóa là thao tác vĩnh viễn trong ứng dụng.
 
 ## Cập nhật GitHub Pages
 

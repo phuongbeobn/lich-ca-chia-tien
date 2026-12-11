@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="reminders.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,7 +18,7 @@
       <div class="topbar-right"><span class="live-dot"></span><span id="live-clock">--:--:--</span><span class="timezone">GIỜ VIỆT NAM</span></div>
     </header>
     <main>
-      <nav class="tabs" aria-label="Chức năng"><button class="tab active" data-page="schedule"><span class="tab-icon">▦</span><span>Lịch ca làm việc</span><span class="tab-number">01</span></button><button class="tab" data-page="expenses"><span class="tab-icon">↗</span><span>Chia tiền chi tiêu</span><span class="tab-number">02</span></button></nav>
+      <nav class="tabs" aria-label="Chức năng"><button class="tab active" data-page="schedule"><span class="tab-icon">▦</span><span>Lịch ca làm việc</span><span class="tab-number">01</span></button><button class="tab" data-page="expenses"><span class="tab-icon">↗</span><span>Chia tiền chi tiêu</span><span class="tab-number">02</span></button><button class="tab" data-page="reminders"><span class="tab-icon">◷</span><span>Nhắc việc</span><span class="tab-number">03</span></button></nav>
       <section id="schedule-page" class="page">
         <div class="section-heading"><div><div class="eyebrow">LỊCH TRỰC CỦA BẠN</div><h2>Nhịp làm việc</h2></div><div class="schedule-meta"><span class="legend"><i class="legend-dot day"></i>Ca ngày</span><span class="legend"><i class="legend-dot night"></i>Ca đêm</span><span class="legend"><i class="flight-legend-dot">✈</i>Lịch bay hiệu chuẩn</span></div></div>
         <div class="schedule-grid">
@@ -32,11 +33,23 @@
         <section id="sync-panel" class="card sync-panel" aria-live="polite"></section>
         <div id="expense-grid" class="expense-grid is-hidden"><div class="expense-left"><article class="card expense-form"><div class="form-heading"><span class="step">01</span><div><h3>Thêm khoản chi</h3><p>Ai đã thanh toán khoản này?</p></div></div><div class="people-picker" id="people-picker"></div><div class="split-heading"><label class="field-label">KHOẢN NÀY CHIA CHO AI?</label><button class="text-button" id="select-all-split" type="button">Chọn cả 3</button></div><div class="people-picker split-picker" id="split-picker"></div><div class="split-hint" id="split-hint">Đang chia đều cho cả 3 người.</div><label class="field-label" for="amount">SỐ TIỀN ĐÃ THANH TOÁN</label><div class="amount-wrap"><input id="amount" type="text" inputmode="numeric" placeholder="0" autocomplete="off"><span>₫</span></div><label class="field-label" for="expense-note">GHI CHÚ <span class="optional">· không bắt buộc</span></label><input id="expense-note" class="note-input" type="text" placeholder="Ví dụ: Ăn tối cuối tuần"><button class="primary-button" id="pay-button">Ghi khoản chi <span>→</span></button><div class="form-hint">Số tiền chia đều cho những người được chọn.</div></article><div class="people-summary" id="people-summary"></div></div><div class="expense-right"><article class="card balance-card"><div class="card-kicker">TỔNG QUAN NHÓM <span class="balance-period">ĐANG ĐỒNG BỘ</span></div><div class="total-amount" id="total-spent">0 <small>₫</small></div><div class="total-caption">Tổng chi tiêu chung</div><div class="divider"></div><div class="settlement-title">Cân bằng thanh toán</div><div id="settlement"></div></article><article class="card history-card"><div class="history-header"><div><div class="card-kicker">HOẠT ĐỘNG</div><h3>Lịch sử khoản chi</h3></div><button class="text-button" id="clear-history">Xóa khoản của tôi</button></div><div id="history-list"></div></article></div></div>
       </section>
+      <section id="reminders-page" class="page hidden">
+        <div class="section-heading"><div><div class="eyebrow">NHỮNG ĐIỀU BẠN MUỐN NHỚ</div><h2>Nhắc việc đúng lúc</h2></div><div class="reminder-zone">MÚI GIỜ <strong>VIỆT NAM</strong></div></div>
+        <div id="reminder-auth-gate" class="card reminder-auth-gate"><div class="reminder-auth-icon">↔</div><div><h3>Đăng nhập để đồng bộ lời nhắc</h3><p>Lời nhắc được lưu riêng cho tài khoản của bạn trên Supabase. Mở tab <strong>Chia tiền chi tiêu</strong> để đăng nhập.</p><button id="go-expenses-login" class="secondary-button" type="button">Mở đăng nhập →</button></div></div>
+        <div id="reminder-workspace" class="reminder-workspace is-hidden">
+          <article class="card reminder-form-card"><div class="reminder-form-head"><div><div class="card-kicker">THÊM VÀO DANH SÁCH</div><h3 id="reminder-form-title">Một việc cần nhớ</h3></div><span class="reminder-form-mark">✳</span></div>
+            <form id="reminder-form"><label class="field-label" for="reminder-title">TÊN CÔNG VIỆC</label><input id="reminder-title" class="reminder-input" type="text" maxlength="120" required placeholder="Ví dụ: Gửi báo cáo cho nhóm"><label class="field-label" for="reminder-notes">GHI CHÚ <span class="optional">· không bắt buộc</span></label><textarea id="reminder-notes" class="reminder-input reminder-notes" maxlength="500" rows="2" placeholder="Thêm một chút ngữ cảnh…"></textarea><div class="reminder-fields"><label><span class="field-label">NGÀY</span><input id="reminder-date" class="reminder-input" type="date" required></label><label><span class="field-label">GIỜ</span><input id="reminder-time" class="reminder-input" type="time" value="09:00" required></label></div><label class="email-reminder-option"><input id="reminder-email-enabled" type="checkbox" checked><span><strong>Gửi email nhắc việc</strong><small>Gửi đến email đăng nhập của bạn khi đến giờ.</small></span></label><div class="reminder-form-actions"><button id="cancel-reminder-edit" class="secondary-button is-hidden" type="button">Hủy sửa</button><button id="save-reminder" class="primary-button" type="submit">Lưu lời nhắc <span>→</span></button></div><div id="reminder-message" class="reminder-message" role="status"></div></form>
+          </article>
+          <section class="card reminder-list-card"><div class="reminder-list-header"><div><div class="card-kicker">DANH SÁCH CỦA BẠN</div><h3>Việc sắp tới</h3></div><div class="reminder-filters" role="group" aria-label="Lọc lời nhắc"><button class="reminder-filter active" type="button" data-reminder-filter="open">Chưa xong</button><button class="reminder-filter" type="button" data-reminder-filter="done">Đã xong</button><button class="reminder-filter" type="button" data-reminder-filter="all">Tất cả</button></div></div><div id="reminder-list"></div></section>
+        </div>
+        <p class="reminder-footnote"><span class="note-icon">i</span> Lịch kiểm tra email chạy mỗi phút. Để gửi thư thật, quản trị viên cần cài Resend và triển khai Edge Function theo hướng dẫn trong README.</p>
+      </section>
       <footer><span>ĐƯỢC TẠO CHO NHỮNG NGÀY BẬN RỘN</span><span>♡ &nbsp; Một nhịp sống cân bằng</span></footer>
     </main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=1"></script>
-  <script src="app.js?v=21"></script>
+  <script src="app.js?v=22"></script>
+  <script src="reminders.js?v=1"></script>
 </body>
 </html>

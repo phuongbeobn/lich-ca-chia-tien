@@ -41,3 +41,26 @@ Nếu quỹ đã được triển khai trước đó, mở Supabase → SQL Edit
 ## Cập nhật GitHub Pages
 
 Trang được phục vụ từ thư mục gốc của nhánh `main`. Mỗi lần đẩy commit mới lên `main`, GitHub Pages tự cập nhật trang.
+
+## Tab Nhắc việc
+
+- Tab mới dùng chung đăng nhập Supabase hiện có; mỗi tài khoản chỉ xem và sửa lời nhắc của chính mình nhờ Row Level Security.
+- Với cơ sở dữ liệu đã chạy từ trước, chạy `supabase/task-reminders.sql` trong SQL Editor. Khi tạo project mới, `supabase/schema.sql` đã gồm cấu trúc này.
+- Lời nhắc lưu theo giờ Việt Nam; có thể tạo, sửa, xóa và đánh dấu hoàn thành. Mỗi lời nhắc chỉ gửi email một lần; sửa lời nhắc sẽ đặt lại trạng thái gửi.
+
+### Bật gửi email tự động
+
+1. Xác minh domain gửi thư và tạo API key trong Resend. Địa chỉ `FROM_EMAIL` phải thuộc domain đã xác minh.
+2. Cài Supabase CLI từ tài liệu chính thức, đăng nhập và liên kết đúng project:
+
+   ```powershell
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase secrets set RESEND_API_KEY=re_... FROM_EMAIL="Nhịp Sống <nhacviec@your-domain.com>" CRON_SECRET="a-long-random-secret"
+   supabase functions deploy send-task-reminders --no-verify-jwt
+   ```
+
+3. Trong Supabase SQL Editor, bật `pg_cron` và `pg_net`, rồi chạy hai lệnh `vault.create_secret` và `cron.schedule` ở cuối `supabase/task-reminders.sql` sau khi thay URL project và một secret ngẫu nhiên dài.
+4. Tác vụ kiểm tra mỗi phút. Không đưa Resend API key, service role key hoặc CRON_SECRET vào mã giao diện.
+
+Nếu chưa triển khai Edge Function và cron, danh sách lời nhắc vẫn lưu/đồng bộ bình thường, nhưng email chưa được gửi.

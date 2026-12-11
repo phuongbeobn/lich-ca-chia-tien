@@ -48,19 +48,23 @@ Trang được phục vụ từ thư mục gốc của nhánh `main`. Mỗi lầ
 - Với cơ sở dữ liệu đã chạy từ trước, chạy `supabase/task-reminders.sql` trong SQL Editor. Khi tạo project mới, `supabase/schema.sql` đã gồm cấu trúc này.
 - Lời nhắc lưu theo giờ Việt Nam; có thể tạo, sửa, xóa và đánh dấu hoàn thành. Mỗi lời nhắc chỉ gửi email một lần; sửa lời nhắc sẽ đặt lại trạng thái gửi.
 
-### Bật gửi email tự động
+### Gửi email bằng Gmail
 
-1. Xác minh domain gửi thư và tạo API key trong Resend. Địa chỉ `FROM_EMAIL` phải thuộc domain đã xác minh.
-2. Cài Supabase CLI từ tài liệu chính thức, đăng nhập và liên kết đúng project:
+Edge Function gửi qua Gmail API bằng OAuth, không dùng Resend. Tạo OAuth client trong Google Cloud Console, bật Gmail API, rồi cấp quyền `https://www.googleapis.com/auth/gmail.send` cho chính tài khoản Gmail gửi thư. Cần lấy refresh token với quyền truy cập offline. Người gửi phải là tài khoản Gmail đã cấp quyền; người nhận được cấu hình riêng, không lấy từ email đăng nhập Supabase.
 
-   ```powershell
-   supabase login
-   supabase link --project-ref YOUR_PROJECT_REF
-   supabase secrets set RESEND_API_KEY=re_... FROM_EMAIL="Nhịp Sống <nhacviec@your-domain.com>" CRON_SECRET="a-long-random-secret"
-   supabase functions deploy send-task-reminders --no-verify-jwt
-   ```
+Trong Supabase → Edge Functions → Secrets, đặt các biến sau. Không ghi địa chỉ cá nhân hay token vào repo GitHub:
 
-3. Trong Supabase SQL Editor, bật `pg_cron` và `pg_net`, rồi chạy hai lệnh `vault.create_secret` và `cron.schedule` ở cuối `supabase/task-reminders.sql` sau khi thay URL project và một secret ngẫu nhiên dài.
-4. Tác vụ kiểm tra mỗi phút. Không đưa Resend API key, service role key hoặc CRON_SECRET vào mã giao diện.
+```text
+GMAIL_CLIENT_ID
+GMAIL_CLIENT_SECRET
+GMAIL_REFRESH_TOKEN
+GMAIL_FROM_EMAIL
+REMINDER_TO_EMAIL
+CRON_SECRET
+```
 
-Nếu chưa triển khai Edge Function và cron, danh sách lời nhắc vẫn lưu/đồng bộ bình thường, nhưng email chưa được gửi.
+Đặt `GMAIL_FROM_EMAIL` là hộp thư đã ủy quyền và `REMINDER_TO_EMAIL` là địa chỉ nhận cá nhân mong muốn. Tất cả lời nhắc của tài khoản trong ứng dụng sẽ được gửi đến địa chỉ nhận đã cấu hình. Sau đó triển khai `send-task-reminders` và bật cron theo phần SQL ở cuối `supabase/task-reminders.sql`. Cron kiểm tra mỗi phút.
+
+Việc cấu hình này cấp cho Edge Function quyền gửi thư qua Gmail của tài khoản người gửi. Giữ `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, service role key và `CRON_SECRET` trong Supabase Secrets; tuyệt đối không đưa chúng vào trang GitHub Pages.
+
+Nếu chưa cấu hình OAuth, secrets, Edge Function và cron, lời nhắc vẫn lưu được nhưng email chưa được gửi.

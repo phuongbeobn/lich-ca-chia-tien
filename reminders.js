@@ -4,6 +4,8 @@ let reminderEditingId = null;
 let reminderChannel = null;
 let reminderUserId = null;
 let reminderLoading = false;
+let telegramConnection = null;
+let telegramPendingLink = false;
 
 const reminderNode = id => document.getElementById(id);
 const escapeReminderHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -38,7 +40,7 @@ async function loadReminderTasks(showError = true) {
   if (!syncClient || !currentUser) { reminderRows = []; renderReminderAccess(); renderReminderList(); return; }
   if (reminderLoading) return;
   reminderLoading = true;
-  const { data, error } = await syncClient.from('task_reminders').select('id,user_id,title,notes,due_at,remind_email,completed_at,reminder_sent_at,reminder_error,created_at').eq('user_id', currentUser.id).order('due_at', { ascending: true });
+  const { data, error } = await syncClient.from('task_reminders').select('id,user_id,title,notes,due_at,remind_telegram,completed_at,reminder_sent_at,reminder_error,created_at').eq('user_id', currentUser.id).order('due_at', { ascending: true });
   reminderLoading = false;
   if (error) {
     renderReminderAccess();
@@ -60,10 +62,10 @@ function renderReminderList() {
   const now = Date.now();
   list.innerHTML = [...rows].sort((a,b) => Number(!!a.completed_at)-Number(!!b.completed_at) || new Date(a.due_at)-new Date(b.due_at)).map(task => {
     const overdue = !task.completed_at && new Date(task.due_at).getTime() < now;
-    const mailStatus = task.remind_email ? (task.reminder_sent_at ? 'Email đã gửi' : 'Email sẽ được gửi') : 'Không gửi email';
+    const telegramStatus = task.remind_telegram ? (task.reminder_sent_at ? 'Telegram đã gửi' : telegramConnection ? 'Telegram sẽ gửi' : 'Chưa kết nối Telegram') : 'Không gửi Telegram';
     return `<article class="reminder-item ${task.completed_at?'completed':''}">
       <button class="reminder-done-button" type="button" data-reminder-done="${escapeReminderHTML(task.id)}" aria-label="${task.completed_at?'Đánh dấu chưa xong':'Hoàn thành'}">${task.completed_at?'✓':''}</button>
-      <div class="reminder-item-main"><div class="reminder-item-title">${escapeReminderHTML(task.title)}</div>${task.notes?`<div class="reminder-item-notes">${escapeReminderHTML(task.notes)}</div>`:''}<div class="reminder-item-meta"><span class="${overdue?'reminder-overdue':''}">◷ ${showReminderTime(task.due_at)}${overdue?' · Quá hạn':''}</span><span>·</span><span class="reminder-email-state">${mailStatus}</span>${task.reminder_error?`<span class="reminder-overdue" title="${escapeReminderHTML(task.reminder_error)}">· Email lỗi</span>`:''}</div></div>
+      <div class="reminder-item-main"><div class="reminder-item-title">${escapeReminderHTML(task.title)}</div>${task.notes?`<div class="reminder-item-notes">${escapeReminderHTML(task.notes)}</div>`:''}<div class="reminder-item-meta"><span class="${overdue?'reminder-overdue':''}">◷ ${showReminderTime(task.due_at)}${overdue?' · Quá hạn':''}</span><span>·</span><span class="reminder-channel-state">${telegramStatus}</span>${task.reminder_error?`<span class="reminder-overdue" title="${escapeReminderHTML(task.reminder_error)}">· Lỗi Telegram</span>`:''}</div></div>
       <div class="reminder-item-actions"><button type="button" data-reminder-edit="${escapeReminderHTML(task.id)}" aria-label="Sửa lời nhắc" title="Sửa">↗</button><button type="button" data-reminder-delete="${escapeReminderHTML(task.id)}" aria-label="Xóa lời nhắc" title="Xóa">×</button></div>
     </article>`;
   }).join('');
@@ -90,7 +92,7 @@ function editReminder(id) {
   reminderNode('reminder-notes').value = task.notes || '';
   reminderNode('reminder-date').value = vietnamDateInput(new Date(task.due_at));
   reminderNode('reminder-time').value = `${String(wallClock.getUTCHours()).padStart(2,'0')}:${String(wallClock.getUTCMinutes()).padStart(2,'0')}`;
-  reminderNode('reminder-email-enabled').checked = task.remind_email;
+  reminderNode('reminder-telegram-enabled').checked = task.remind_telegram;
   reminderNode('reminder-form-title').textContent = 'Chỉnh một chút';
   reminderNode('save-reminder').innerHTML = 'Lưu thay đổi <span>→</span>';
   reminderNode('cancel-reminder-edit').classList.remove('is-hidden');
@@ -103,7 +105,7 @@ function resetReminderForm() {
   reminderNode('reminder-form').reset();
   reminderNode('reminder-date').value = vietnamDateInput();
   reminderNode('reminder-time').value = '09:00';
-  reminderNode('reminder-email-enabled').checked = true;
+  reminderNode('reminder-telegram-enabled').checked = true;
   reminderNode('reminder-form-title').textContent = 'Một việc cần nhớ';
   reminderNode('save-reminder').innerHTML = 'Lưu lời nhắc <span>→</span>';
   reminderNode('cancel-reminder-edit').classList.add('is-hidden');
@@ -115,18 +117,19 @@ async function saveReminder(event) {
   if (!syncClient || !currentUser) { setReminderMessage('Đăng nhập trước khi lưu lời nhắc.', true); return; }
   const title = reminderNode('reminder-title').value.trim();
   const due_at = toVietnamISO(reminderNode('reminder-date').value, reminderNode('reminder-time').value);
-  const remindEmail = reminderNode('reminder-email-enabled').checked;
+  const remindTelegram = reminderNode('reminder-telegram-enabled').checked;
   if (!title || Number.isNaN(new Date(due_at).getTime())) { setReminderMessage('Nhập tên công việc, ngày và giờ hợp lệ.', true); return; }
+  if (remindTelegram && !telegramConnection) { setReminderMessage('Hãy kết nối Telegram và bấm Start với bot trước khi bật gửi tin.', true); return; }
   const button = reminderNode('save-reminder');
   button.disabled = true;
-  const payload = { title, notes: reminderNode('reminder-notes').value.trim() || null, due_at, remind_email: remindEmail, reminder_sent_at: null, reminder_error: null };
+  const payload = { title, notes: reminderNode('reminder-notes').value.trim() || null, due_at, remind_telegram: remindTelegram, reminder_sent_at: null, reminder_error: null };
   let result;
   if (reminderEditingId) result = await syncClient.from('task_reminders').update(payload).eq('id', reminderEditingId).eq('user_id', currentUser.id);
   else result = await syncClient.from('task_reminders').insert({ ...payload, user_id: currentUser.id });
   button.disabled = false;
   if (result.error) { setReminderMessage(`Chưa lưu được: ${result.error.message}. Hãy chạy supabase/task-reminders.sql.`, true); return; }
   resetReminderForm();
-  setReminderMessage(remindEmail ? 'Đã lưu. Email sẽ được nhắc theo lịch khi dịch vụ gửi thư được bật.' : 'Đã lưu lời nhắc.');
+  setReminderMessage(remindTelegram ? 'Đã lưu. Telegram sẽ nhắn cho bạn khi đến giờ.' : 'Đã lưu lời nhắc.');
   await loadReminderTasks(false);
 }
 
@@ -147,12 +150,64 @@ function subscribeReminderChanges() {
 
 window.refreshReminderTasks = async () => {
   renderReminderAccess();
-  if (currentUser && syncClient) { subscribeReminderChanges(); await loadReminderTasks(false); }
+  if (currentUser && syncClient) { subscribeReminderChanges(); await Promise.all([loadReminderTasks(false), refreshTelegramConnection()]); }
   else {
     if (reminderChannel && syncClient) syncClient.removeChannel(reminderChannel);
     reminderChannel = null; reminderUserId = null; reminderRows = []; renderReminderList();
   }
 };
+
+async function refreshTelegramConnection() {
+  if (!syncClient || !currentUser) return;
+  const { data, error } = await syncClient.from('telegram_connections').select('telegram_username,connected_at').eq('user_id', currentUser.id).maybeSingle();
+  if (error) { setReminderMessage(`Chưa tải được trạng thái Telegram: ${error.message}. Hãy chạy supabase/task-reminders.sql.`, true); return; }
+  telegramConnection = data || null;
+  const state = reminderNode('telegram-connection-state');
+  state.textContent = telegramConnection ? `Đã kết nối${telegramConnection.telegram_username ? ` · @${telegramConnection.telegram_username}` : ''}` : 'Chưa kết nối Telegram';
+  if (telegramConnection) {
+    telegramPendingLink = false;
+    reminderNode('telegram-connection-help').textContent = 'Tài khoản Telegram này sẽ nhận các lời nhắc riêng của bạn.';
+  } else if (!telegramPendingLink) reminderNode('telegram-connection-help').textContent = 'Bấm Kết nối, sau đó chọn Start trong Telegram để liên kết tài khoản.';
+  reminderNode('connect-telegram').classList.toggle('is-hidden', !!telegramConnection);
+  reminderNode('disconnect-telegram').classList.toggle('is-hidden', !telegramConnection);
+  reminderNode('reminder-telegram-enabled').disabled = !telegramConnection;
+  reminderNode('telegram-reminder-help').textContent = telegramConnection ? 'Bot sẽ gửi tin riêng vào Telegram khi đến giờ.' : 'Kết nối Telegram ở phía trên để bật gửi tin.';
+  if (!telegramConnection) reminderNode('reminder-telegram-enabled').checked = false;
+}
+
+async function connectTelegram() {
+  const button = reminderNode('connect-telegram');
+  button.disabled = true;
+  const { data, error } = await syncClient.functions.invoke('send-task-reminders', { body: { action: 'create-link' } });
+  button.disabled = false;
+  if (error || !data?.url) { telegramPendingLink = false; setReminderMessage(`Chưa tạo được liên kết Telegram: ${data?.error || error?.message || 'lỗi không xác định'}`, true); return; }
+  telegramPendingLink = true;
+  const help = reminderNode('telegram-connection-help');
+  help.replaceChildren(document.createTextNode('Mở Telegram và bấm Start để hoàn tất: '));
+  const link = document.createElement('a');
+  link.href = data.url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = 'Mở bot Telegram';
+  help.append(link);
+  setReminderMessage('Sau khi bấm Start, trang sẽ tự cập nhật trạng thái kết nối.');
+  const started = Date.now();
+  const poll = async () => {
+    await refreshTelegramConnection();
+    if (telegramConnection || Date.now() - started > 120000) return;
+    window.setTimeout(poll, 3000);
+  };
+  window.setTimeout(poll, 3000);
+}
+
+async function disconnectTelegram() {
+  if (!currentUser || !telegramConnection || !confirm('Ngắt kết nối Telegram? Lời nhắc đã lưu sẽ không gửi tin cho tới khi kết nối lại.')) return;
+  const { error } = await syncClient.from('telegram_connections').delete().eq('user_id', currentUser.id);
+  if (error) { setReminderMessage(`Không ngắt được Telegram: ${error.message}`, true); return; }
+  telegramConnection = null;
+  await refreshTelegramConnection();
+  setReminderMessage('Đã ngắt kết nối Telegram.');
+}
 
 reminderNode('go-expenses-login').onclick = () => document.querySelector('.tab[data-page="expenses"]').click();
 reminderNode('reminder-form').addEventListener('submit', saveReminder);
@@ -165,3 +220,5 @@ document.querySelectorAll('[data-reminder-filter]').forEach(button => button.onc
 });
 document.querySelector('.tab[data-page="reminders"]').addEventListener('click', () => window.refreshReminderTasks?.());
 window.refreshReminderTasks();
+reminderNode('connect-telegram').onclick = connectTelegram;
+reminderNode('disconnect-telegram').onclick = disconnectTelegram;

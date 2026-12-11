@@ -1,47 +1,78 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const endpoint = `${Deno.env.get("SUPABASE_URL")}/functions/v1/send-task-reminders`;
+const telegramApi = "https://api.telegram.org";
+
 Deno.serve(async (request) => {
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const cors = {
+    "Access-Control-Allow-Origin": request.headers.get("origin") ?? "*",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-cron-secret, x-telegram-bot-api-secret-token",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (request.method !== "POST") return respond({ error: "Method not allowed" }, 405, cors);
+
+  const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
   const cronSecret = Deno.env.get("CRON_SECRET");
-  if (!cronSecret || request.headers.get("x-cron-secret") !== cronSecret) return new Response("Unauthorized", { status: 401 });
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const clientId = Deno.env.get("GMAIL_CLIENT_ID");
-  const clientSecret = Deno.env.get("GMAIL_CLIENT_SECRET");
-  const refreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN");
-  const fromEmail = Deno.env.get("GMAIL_FROM_EMAIL");
-  const toEmail = Deno.env.get("REMINDER_TO_EMAIL");
-  if (!supabaseUrl || !serviceRoleKey || !clientId || !clientSecret || !refreshToken || !fromEmail || !toEmail) {
-    return new Response("Gmail reminder service is not configured", { status: 500 });
+  const webhookSecret = cronSecret ? await deriveWebhookSecret(cronSecret) : "";
+  const webhookCall = !!webhookSecret && request.headers.get("x-telegram-bot-api-secret-token") === webhookSecret;
+  if (webhookCall) {
+    if (!botToken) return respond({ error: "Telegram bot is not configured" }, 500, cors);
+    const supabase = adminClient();
+    try {
+      await handleTelegramUpdate(await request.json(), botToken, supabase);
+      return respond({ ok: true }, 200, cors);
+    } catch (error) {
+      console.error("Telegram webhook failed", error);
+      return respond({ error: "Telegram update failed" }, 500, cors);
+    }
   }
-  if (!isEmail(fromEmail) || !isEmail(toEmail)) return new Response("Configured sender or recipient email is invalid", { status: 500 });
 
-  const supabase = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
-  const accessToken = await getGmailAccessToken(clientId, clientSecret, refreshToken);
-  if (!accessToken) return new Response("Could not authenticate with Gmail", { status: 502 });
+  let body: Record<string, unknown> = {};
+  try { body = await request.json(); } catch { /* empty cron request */ }
+
+  if (body.action === "create-link") {
+    if (!botToken) return respond({ error: "Telegram bot is not configured" }, 500, cors);
+    return createLink(request, adminClient(), botToken, cors);
+  }
+  if (!cronSecret || request.headers.get("x-cron-secret") !== cronSecret) return respond({ error: "Unauthorized" }, 401, cors);
+  if (!botToken) return respond({ error: "TELEGRAM_BOT_TOKEN is not configured" }, 500, cors);
+
+  const supabase = adminClient();
+  try {
+    await ensureWebhook(botToken, webhookSecret);
+  } catch (error) {
+    console.error("Could not configure Telegram webhook", error);
+    return respond({ error: "Could not configure Telegram webhook" }, 502, cors);
+  }
 
   const { data: tasks, error } = await supabase.rpc("claim_due_task_reminders");
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
+  if (error) return respond({ error: error.message }, 500, cors);
   let sent = 0;
   let failed = 0;
+
   for (const task of tasks ?? []) {
-    const due = new Date(task.due_at).toLocaleString("vi-VN", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
-    const title = escapeHtml(task.title);
-    const notes = task.notes ? escapeHtml(task.notes).replaceAll("\n", "<br>") : "";
-    const html = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#26352e;line-height:1.7"><div style="background:#eaf2ec;padding:24px;border-radius:14px"><p style="margin:0 0 8px;color:#527b61;font-size:12px;letter-spacing:1px">NHỊP SỐNG · NHẮC VIỆC</p><h1 style="font-size:22px;margin:0 0 14px">Đến giờ rồi nhé ✳</h1><p style="margin:0">Bạn đã hẹn làm việc này vào <strong>' + due + '</strong>:</p><div style="background:#fff;margin-top:18px;padding:18px;border-radius:10px"><strong>' + title + '</strong>' + (notes ? '<p style="margin:10px 0 0;color:#677167">' + notes + '</p>' : '') + '</div></div><p style="color:#8a9389;font-size:12px;margin-top:18px">Bạn nhận email này vì đã bật nhắc việc trên Nhịp Sống.</p></div>';
+    const due = new Date(task.due_at).toLocaleString("vi-VN", {
+      dateStyle: "full", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
+    });
+    const message = [
+      "✳ NHẮC VIỆC ĐÚNG LÚC",
+      "",
+      task.title,
+      task.notes ? `\n${task.notes}` : "",
+      "",
+      `Thời gian: ${due}`,
+    ].join("\n");
     try {
-      const raw = buildRawMessage(fromEmail, toEmail, `Đến giờ: ${task.title}`, html);
-      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ raw }),
+      const response = await telegramRequest(botToken, "sendMessage", {
+        chat_id: task.chat_id,
+        text: message,
+        disable_web_page_preview: true,
       });
       if (!response.ok) {
-        const detail = (await response.text()).slice(0, 500);
         failed++;
-        await releaseReminder(supabase, task.id, task.user_id, detail || `Gmail API returned ${response.status}`);
+        await releaseReminder(supabase, task.id, task.user_id, response.description || `Telegram API error ${response.error_code}`);
         continue;
       }
       const { error: updateError } = await supabase.from("task_reminders").update({
@@ -55,47 +86,122 @@ Deno.serve(async (request) => {
       await releaseReminder(supabase, task.id, task.user_id, String(error).slice(0, 500));
     }
   }
-  return Response.json({ checked: tasks?.length ?? 0, sent, failed });
+  return respond({ checked: tasks?.length ?? 0, sent, failed }, 200, cors);
 });
 
-async function getGmailAccessToken(clientId: string, clientSecret: string, refreshToken: string): Promise<string | null> {
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
+function respond(body: unknown, status: number, headers: Record<string, string>) {
+  return Response.json(body, { status, headers });
+}
+
+function adminClient() {
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceRoleKey) throw new Error("Supabase service role is not configured");
+  return createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+}
+
+async function createLink(request: Request, supabase: ReturnType<typeof adminClient>, botToken: string, cors: Record<string, string>) {
+  const authHeader = request.headers.get("authorization") ?? "";
+  const userToken = authHeader.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!userToken) return respond({ error: "Sign in to connect Telegram" }, 401, cors);
+  const publicKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  if (!publicKey) return respond({ error: "Supabase public key is not configured" }, 500, cors);
+  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, publicKey, {
+    global: { headers: { Authorization: `Bearer ${userToken}` } },
+    auth: { persistSession: false },
   });
-  if (!response.ok) return null;
-  const data = await response.json();
-  return typeof data.access_token === "string" ? data.access_token : null;
+  const { data: { user }, error: authError } = await userClient.auth.getUser(userToken);
+  if (authError || !user) return respond({ error: "Your session expired. Please sign in again." }, 401, cors);
+
+  const me = await telegramRequest(botToken, "getMe", {});
+  if (!me.ok || !me.result?.username) return respond({ error: "Telegram bot details are unavailable" }, 502, cors);
+  const code = crypto.randomUUID();
+  const { error } = await supabase.from("telegram_link_codes").insert({
+    code,
+    user_id: user.id,
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+  });
+  if (error) return respond({ error: "Could not create Telegram link" }, 500, cors);
+  return respond({ url: `https://t.me/${me.result.username}?start=${code}` }, 200, cors);
 }
 
-function buildRawMessage(from: string, to: string, subject: string, html: string): string {
-  const encodedSubject = `=?UTF-8?B?${base64(new TextEncoder().encode(subject))}?=`;
-  const body = base64(new TextEncoder().encode(html));
-  const mime = [`From: ${from}`, `To: ${to}`, `Subject: ${encodedSubject}`, "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body].join("\r\n");
-  return base64Url(new TextEncoder().encode(mime));
+async function ensureWebhook(botToken: string, secret: string) {
+  const info = await telegramRequest(botToken, "getWebhookInfo", {});
+  if (!info.ok) throw new Error(info.description || "getWebhookInfo failed");
+  if (info.result?.url === endpoint && info.result?.has_custom_certificate) return;
+  if (info.result?.url === endpoint && !info.result?.last_error_date) return;
+  const result = await telegramRequest(botToken, "setWebhook", {
+    url: endpoint,
+    secret_token: secret,
+    allowed_updates: ["message"],
+  });
+  if (!result.ok) throw new Error(result.description || "setWebhook failed");
 }
 
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+async function deriveWebhookSecret(cronSecret: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`telegram-webhook:${cronSecret}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function handleTelegramUpdate(update: any, botToken: string, supabase: ReturnType<typeof adminClient>) {
+  const message = update?.message;
+  const chatId = message?.chat?.id;
+  const text = typeof message?.text === "string" ? message.text.trim() : "";
+  if (!chatId || !text.startsWith("/start")) return;
+  const code = text.split(/\s+/, 2)[1] ?? "";
+  if (!/^[0-9a-f-]{36}$/i.test(code)) {
+    await telegramRequest(botToken, "sendMessage", {
+      chat_id: chatId,
+      text: "Để liên kết an toàn, hãy quay lại trang Nhắc Việc, bấm Kết nối Telegram rồi mở liên kết mới nhất.",
+    });
+    return;
   }
-  return btoa(binary);
+  const { data: link, error } = await supabase.from("telegram_link_codes")
+    .select("code,user_id,expires_at,used_at")
+    .eq("code", code)
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (error || !link) {
+    await telegramRequest(botToken, "sendMessage", {
+      chat_id: chatId,
+      text: "Liên kết đã hết hạn hoặc đã được dùng. Hãy tạo liên kết mới trong trang Nhắc Việc.",
+    });
+    return;
+  }
+  const { error: saveError } = await supabase.from("telegram_connections").upsert({
+    user_id: link.user_id,
+    chat_id: String(chatId),
+    telegram_username: message.from?.username ?? null,
+    connected_at: new Date().toISOString(),
+  }, { onConflict: "user_id" });
+  if (saveError) {
+    await telegramRequest(botToken, "sendMessage", {
+      chat_id: chatId,
+      text: "Không thể liên kết tài khoản Telegram này. Nếu bạn đã dùng tài khoản này cho một tài khoản khác, hãy ngắt kết nối cũ trước.",
+    });
+    return;
+  }
+  await supabase.from("telegram_link_codes").update({ used_at: new Date().toISOString() }).eq("code", code);
+  await telegramRequest(botToken, "sendMessage", {
+    chat_id: chatId,
+    text: "✅ Đã kết nối Telegram với Nhắc Việc. Bạn sẽ nhận tin khi các lời nhắc đến hạn.",
+  });
 }
 
-function base64Url(bytes: Uint8Array): string {
-  return base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+async function telegramRequest(token: string, method: string, body: Record<string, unknown>) {
+  const response = await fetch(`${telegramApi}/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) return { ok: false, error_code: response.status, description: String(result?.description ?? "Telegram request failed").slice(0, 500), result: null };
+  return result;
 }
 
-function isEmail(value: string): boolean {
-  return /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value) && !/[\r\n]/.test(value);
-}
-
-async function releaseReminder(supabase: ReturnType<typeof createClient>, id: string, userId: string, reason: string) {
-  await supabase.from("task_reminders").update({ reminder_claimed_at: null, reminder_error: reason }).eq("id", id).eq("user_id", userId);
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+async function releaseReminder(supabase: ReturnType<typeof adminClient>, id: string, userId: string, reason: string) {
+  await supabase.from("task_reminders").update({ reminder_claimed_at: null, reminder_error: reason })
+    .eq("id", id).eq("user_id", userId);
 }

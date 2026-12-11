@@ -46,25 +46,14 @@ Trang được phục vụ từ thư mục gốc của nhánh `main`. Mỗi lầ
 
 - Tab mới dùng chung đăng nhập Supabase hiện có; mỗi tài khoản chỉ xem và sửa lời nhắc của chính mình nhờ Row Level Security.
 - Với cơ sở dữ liệu đã chạy từ trước, chạy `supabase/task-reminders.sql` trong SQL Editor. Khi tạo project mới, `supabase/schema.sql` đã gồm cấu trúc này.
-- Lời nhắc lưu theo giờ Việt Nam; có thể tạo, sửa, xóa và đánh dấu hoàn thành. Mỗi lời nhắc chỉ gửi email một lần; sửa lời nhắc sẽ đặt lại trạng thái gửi.
+- Lời nhắc lưu theo giờ Việt Nam; có thể tạo, sửa, xóa và đánh dấu hoàn thành. Mỗi lời nhắc gửi một tin Telegram; sửa lời nhắc sẽ đặt lại trạng thái gửi.
 
-### Gửi email bằng Gmail
+### Gửi lời nhắc qua Telegram
 
-Edge Function gửi qua Gmail API bằng OAuth, không dùng Resend. Tạo OAuth client trong Google Cloud Console, bật Gmail API, rồi cấp quyền `https://www.googleapis.com/auth/gmail.send` cho chính tài khoản Gmail gửi thư. Cần lấy refresh token với quyền truy cập offline. Người gửi phải là tài khoản Gmail đã cấp quyền; người nhận được cấu hình riêng, không lấy từ email đăng nhập Supabase.
+1. Tạo bot Telegram qua [@BotFather](https://t.me/BotFather) và lấy bot token.
+2. Trong Supabase → Edge Functions → Secrets, đặt `TELEGRAM_BOT_TOKEN`. Giữ token ở Supabase, không đưa lên GitHub.
+3. Chạy `supabase/task-reminders.sql` trong SQL Editor để tạo liên kết Telegram cho từng tài khoản và chuyển lịch nhắc khỏi Gmail.
+4. Triển khai Edge Function `send-task-reminders`. Cron đã kiểm tra mỗi phút; hàm sẽ tự đăng ký webhook Telegram ở lần chạy kế tiếp.
+5. Mỗi người đăng nhập, bấm **Kết nối Telegram** trong tab Nhắc việc rồi bấm **Start** trong cuộc trò chuyện bot. Sau khi kết nối, có thể bật gửi Telegram cho từng lời nhắc.
 
-Trong Supabase → Edge Functions → Secrets, đặt các biến sau. Không ghi địa chỉ cá nhân hay token vào repo GitHub:
-
-```text
-GMAIL_CLIENT_ID
-GMAIL_CLIENT_SECRET
-GMAIL_REFRESH_TOKEN
-GMAIL_FROM_EMAIL
-REMINDER_TO_EMAIL
-CRON_SECRET
-```
-
-Đặt `GMAIL_FROM_EMAIL` là hộp thư đã ủy quyền và `REMINDER_TO_EMAIL` là địa chỉ nhận cá nhân mong muốn. Tất cả lời nhắc của tài khoản trong ứng dụng sẽ được gửi đến địa chỉ nhận đã cấu hình. Sau đó triển khai `send-task-reminders` và bật cron theo phần SQL ở cuối `supabase/task-reminders.sql`. Cron kiểm tra mỗi phút.
-
-Việc cấu hình này cấp cho Edge Function quyền gửi thư qua Gmail của tài khoản người gửi. Giữ `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, service role key và `CRON_SECRET` trong Supabase Secrets; tuyệt đối không đưa chúng vào trang GitHub Pages.
-
-Nếu chưa cấu hình OAuth, secrets, Edge Function và cron, lời nhắc vẫn lưu được nhưng email chưa được gửi.
+Kết nối Telegram được lưu theo người dùng; bot chỉ gửi lời nhắc tới chính tài khoản đã liên kết. Chat ID và bot token không xuất hiện trong mã trình duyệt. `CRON_SECRET` hiện có được dùng để xác thực cron và webhook Telegram.

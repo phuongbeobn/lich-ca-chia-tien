@@ -178,26 +178,47 @@ async function refreshTelegramConnection() {
 async function connectTelegram() {
   const button = reminderNode('connect-telegram');
   button.disabled = true;
-  const { data, error } = await syncClient.functions.invoke('send-task-reminders', { body: { action: 'create-link' } });
-  button.disabled = false;
-  if (error || !data?.url) { telegramPendingLink = false; setReminderMessage(`Chưa tạo được liên kết Telegram: ${data?.error || error?.message || 'lỗi không xác định'}`, true); return; }
-  telegramPendingLink = true;
-  const help = reminderNode('telegram-connection-help');
-  help.replaceChildren(document.createTextNode('Mở Telegram và bấm Start để hoàn tất: '));
-  const link = document.createElement('a');
-  link.href = data.url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = 'Mở bot Telegram';
-  help.append(link);
-  setReminderMessage('Sau khi bấm Start, trang sẽ tự cập nhật trạng thái kết nối.');
-  const started = Date.now();
-  const poll = async () => {
-    await refreshTelegramConnection();
-    if (telegramConnection || Date.now() - started > 120000) return;
+  try {
+    const { data, error } = await syncClient.functions.invoke('send-task-reminders', { body: { action: 'create-link' } });
+    let detail = data?.error || error?.message || 'lỗi không xác định';
+    if (error?.context && typeof error.context.clone === 'function') {
+      const payload = await error.context.clone().json().catch(() => null);
+      if (payload?.error) detail = payload.error;
+    }
+    if (error || !data?.url) {
+      telegramPendingLink = false;
+      const help = reminderNode('telegram-connection-help');
+      if (/telegram bot is not configured/i.test(detail)) {
+        help.textContent = 'Bot chưa được cấu hình. Cần thêm TELEGRAM_BOT_TOKEN trong Supabase → Edge Functions → Secrets.';
+        setReminderMessage('Chưa kết nối được: thiếu TELEGRAM_BOT_TOKEN trong Supabase Secrets.', true);
+      } else {
+        setReminderMessage(`Chưa tạo được liên kết Telegram: ${detail}`, true);
+      }
+      return;
+    }
+    telegramPendingLink = true;
+    const help = reminderNode('telegram-connection-help');
+    help.replaceChildren(document.createTextNode('Mở Telegram và bấm Start để hoàn tất: '));
+    const link = document.createElement('a');
+    link.href = data.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Mở bot Telegram';
+    help.append(link);
+    setReminderMessage('Sau khi bấm Start, trang sẽ tự cập nhật trạng thái kết nối.');
+    const started = Date.now();
+    const poll = async () => {
+      await refreshTelegramConnection();
+      if (telegramConnection || Date.now() - started > 120000) return;
+      window.setTimeout(poll, 3000);
+    };
     window.setTimeout(poll, 3000);
-  };
-  window.setTimeout(poll, 3000);
+  } catch (error) {
+    telegramPendingLink = false;
+    setReminderMessage(`Không gọi được dịch vụ Telegram: ${error?.message || 'hãy thử tải lại trang.'}`, true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function disconnectTelegram() {

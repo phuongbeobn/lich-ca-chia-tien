@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=19" />
   <link rel="stylesheet" href="reminders.css?v=1" />
+  <link rel="stylesheet" href="quiz.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,7 +19,7 @@
       <div class="topbar-right"><span class="live-dot"></span><span id="live-clock">--:--:--</span><span class="timezone">GIỜ VIỆT NAM</span></div>
     </header>
     <main>
-      <nav class="tabs" aria-label="Chức năng"><button class="tab active" data-page="schedule"><span class="tab-icon">▦</span><span>Lịch ca làm việc</span><span class="tab-number">01</span></button><button class="tab" data-page="expenses"><span class="tab-icon">↗</span><span>Chia tiền chi tiêu</span><span class="tab-number">02</span></button><button class="tab" data-page="reminders"><span class="tab-icon">◷</span><span>Nhắc việc</span><span class="tab-number">03</span></button></nav>
+      <nav class="tabs" aria-label="Chức năng"><button class="tab active" data-page="schedule"><span class="tab-icon">▦</span><span>Lịch ca làm việc</span><span class="tab-number">01</span></button><button class="tab" data-page="expenses"><span class="tab-icon">↗</span><span>Chia tiền chi tiêu</span><span class="tab-number">02</span></button><button class="tab" data-page="reminders"><span class="tab-icon">◷</span><span>Nhắc việc</span><span class="tab-number">03</span></button><button class="tab" data-page="quizzes"><span class="tab-icon">✳</span><span>Học bằng Quiz</span><span class="tab-number">04</span></button></nav>
       <section id="schedule-page" class="page">
         <div class="section-heading"><div><div class="eyebrow">LỊCH TRỰC CỦA BẠN</div><h2>Nhịp làm việc</h2></div><div class="schedule-meta"><span class="legend"><i class="legend-dot day"></i>Ca ngày</span><span class="legend"><i class="legend-dot night"></i>Ca đêm</span><span class="legend"><i class="flight-legend-dot">✈</i>Lịch bay hiệu chuẩn</span></div></div>
         <div class="schedule-grid">
@@ -45,12 +46,34 @@
         </div>
         <p class="reminder-footnote"><span class="note-icon">i</span> Lời nhắc được kiểm tra mỗi phút và gửi riêng qua bot Telegram. Hãy bấm Start với bot trước khi bật gửi tin.</p>
       </section>
+      <section id="quizzes-page" class="page hidden">
+        <div class="section-heading"><div><div class="eyebrow">TẠO BỘ CÂU HỎI & ÔN TẬP</div><h2>Học bằng Quiz</h2></div><div class="quiz-zone">WORD · PDF · MÃ PIN</div></div>
+        <div id="quiz-notice" class="quiz-notice" role="status"></div>
+        <div id="quiz-play" class="card quiz-play is-hidden"></div>
+        <div id="quiz-workspace">
+          <div class="quiz-columns">
+            <div class="quiz-main-column">
+              <article class="card quiz-import-card"><div class="quiz-card-heading"><div><div class="card-kicker">BẮT ĐẦU TỪ TÀI LIỆU CỦA BẠN</div><h3>Tạo bộ câu hỏi</h3><p>Tải file lên, kiểm tra bản đọc trước khi lưu.</p></div><span class="quiz-card-icon">↥</span></div>
+                <label class="field-label" for="quiz-file">CHỌN FILE WORD HOẶC PDF</label><input id="quiz-file" class="quiz-file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                <div class="quiz-file-help">Hỗ trợ DOCX và PDF có thể chọn/bôi đen văn bản. PDF scan cần OCR và hiện chưa đọc được trực tiếp.</div>
+                <label class="field-label" for="quiz-title">TÊN BỘ QUIZ</label><input id="quiz-title" class="quiz-input" maxlength="120" placeholder="Ví dụ: Ôn tập chương 1"><button id="quiz-add-question" class="secondary-button" type="button">+ Tự nhập câu hỏi</button>
+                <div id="quiz-preview" class="quiz-preview is-hidden"><div class="quiz-preview-heading"><strong id="quiz-question-count">0 câu hỏi</strong></div><div id="quiz-question-editor"></div><button id="quiz-save" class="primary-button" type="button">Lưu và tạo mã chia sẻ <span>→</span></button></div>
+              </article>
+              <section class="card quiz-library-card"><div class="quiz-library-heading"><div><div class="card-kicker">KHO CỦA BẠN</div><h3>Quiz đã tạo</h3></div><button id="quiz-refresh" class="text-button" type="button">Làm mới</button></div><div id="quiz-library"><div class="quiz-empty">Đăng nhập để xem và quản lý các bộ quiz của bạn.</div></div></section>
+            </div>
+            <aside class="quiz-side-column"><article class="card quiz-join-card"><div class="card-kicker">ĐÃ CÓ MÃ PIN?</div><h3>Vào học ngay</h3><p>Nhập mã 6 chữ số để mở bộ câu hỏi được chia sẻ.</p><form id="quiz-join-form"><label class="field-label" for="quiz-pin">MÃ PIN</label><input id="quiz-pin" class="quiz-input quiz-pin-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required><button class="secondary-button quiz-full-button" type="submit">Mở bộ quiz →</button></form></article><article id="quiz-share-card" class="card quiz-share-card is-hidden"></article></aside>
+          </div>
+        </div>
+      </section>
       <footer><span>ĐƯỢC TẠO CHO NHỮNG NGÀY BẬN RỘN</span><span>♡ &nbsp; Một nhịp sống cân bằng</span></footer>
     </main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="supabase-config.js?v=1"></script>
-  <script src="app.js?v=22"></script>
+  <script src="app.js?v=23"></script>
   <script src="reminders.js?v=3"></script>
+  <script src="quiz.js?v=1"></script>
 </body>
 </html>

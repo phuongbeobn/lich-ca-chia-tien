@@ -1,0 +1,255 @@
+(() => {
+  const config = window.SUPABASE_CONFIG || {};
+  const node = (id) => document.getElementById(id);
+  const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const letters = 'ABCDEFGH';
+  let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, selected = [], revealed = [], currentIndex = 0, totalCorrect = 0;
+  const notice = (text, error = false) => { const el = node('quiz-notice'); el.textContent = text; el.className = `quiz-notice show${error ? ' error' : ''}`; };
+  const hideNotice = () => { node('quiz-notice').className = 'quiz-notice'; };
+  const safeQuiz = (quiz) => ({ id: quiz.id, title: quiz.title, questions: quiz.questions || [] });
+
+  function normalizeLines(text) {
+    return text.replace(/\u00a0/g, ' ').replace(/[\t ]+\n/g, '\n').replace(/\r/g, '\n').split('\n').map(line => line.trim()).filter(Boolean);
+  }
+  function parseQuestions(text) {
+    const lines = normalizeLines(text);
+    const questions = [];
+    let current = null;
+    const finish = () => {
+      if (current && current.prompt.trim()) {
+        current.options = current.options.map(value => value.trim());
+        while (current.options.length < 2) current.options.push('');
+        questions.push({ prompt: current.prompt.trim(), options: current.options.slice(0, 8), correct: current.correct });
+      }
+      current = null;
+    };
+    const questionStart = /^(?:(?:câu|question|ques|q)\s*\d+\s*[.):\-]?|\d+\s*[.)])\s*(.*)$/i;
+    const optionLine = /^([A-H])\s*[).:\-]\s*(.*)$/i;
+    const answerLine = /^(?:đáp\s*án(?:\s+đúng)?|đáp\s*án\s+là|answer(?:\s+key)?|correct\s+answer)\s*[:\-]?\s*([A-H]|[1-8])\b/i;
+    for (const raw of lines) {
+      const line = raw.replace(/^\u2022\s*/, '');
+      const q = line.match(questionStart);
+      const option = line.match(optionLine);
+      const answer = line.match(answerLine);
+      if (q) {
+        if (current) finish();
+        current = { prompt: q[1] || '', options: [], correct: -1 };
+        continue;
+      }
+      if (!current) {
+        current = { prompt: line, options: [], correct: -1 };
+        continue;
+      }
+      if (option) {
+        const index = letters.indexOf(option[1].toUpperCase());
+        while (current.options.length <= index) current.options.push('');
+        current.options[index] = option[2];
+        continue;
+      }
+      if (answer) {
+        const key = answer[1].toUpperCase();
+        current.correct = /^\d$/.test(key) ? Number(key) - 1 : letters.indexOf(key);
+        continue;
+      }
+      if (/^đáp\s*án\s*[:\-]/i.test(line)) { current.correct = -1; continue; }
+      if (current.options.length) current.options[current.options.length - 1] += `\n${line}`;
+      else current.prompt += `${current.prompt ? '\n' : ''}${line}`;
+    }
+    finish();
+    return questions.filter(q => q.prompt && q.options.filter(Boolean).length >= 2).map(q => ({ ...q, options: q.options.filter(Boolean) }));
+  }
+
+  async function extractFile(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    const buffer = await file.arrayBuffer();
+    if (ext === 'docx') {
+      if (!window.mammoth) throw new Error('Chưa tải được bộ đọc Word. Hãy kiểm tra kết nối mạng rồi thử lại.');
+      return (await window.mammoth.extractRawText({ arrayBuffer: buffer })).value;
+    }
+    if (ext === 'pdf') {
+      if (!window.pdfjsLib) throw new Error('Chưa tải được bộ đọc PDF. Hãy kiểm tra kết nối mạng rồi thử lại.');
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+      const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+      const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        let line = '', lastY = null;
+        for (const item of content.items) {
+          const y = Math.round(item.transform?.[5] || 0);
+          if (lastY !== null && Math.abs(y - lastY) > 3) { line += '\n'; }
+          else if (line && !line.endsWith('\n')) line += ' ';
+          line += item.str || '';
+          lastY = y;
+        }
+        pages.push(line);
+      }
+      return pages.join('\n');
+    }
+    throw new Error('Chỉ hỗ trợ file .docx và .pdf.');
+  }
+
+  function renderEditor() {
+    node('quiz-question-count').textContent = `${draft.length} câu hỏi`;
+    node('quiz-question-editor').innerHTML = draft.map((q, qi) => `<article class="quiz-edit-question" data-q-index="${qi}"><div class="quiz-edit-head"><span>CÂU ${qi + 1}</span><button class="quiz-remove-question" type="button" data-remove-question="${qi}">Xóa câu</button></div><textarea class="quiz-question-text" data-prompt="${qi}" aria-label="Nội dung câu ${qi + 1}" placeholder="Nhập câu hỏi">${escapeHTML(q.prompt)}</textarea><div class="quiz-option-list">${q.options.map((option, oi) => `<label class="quiz-option-row${q.correct === oi ? ' correct' : ''}"><input type="radio" name="correct-${qi}" data-correct-q="${qi}" value="${oi}" ${q.correct === oi ? 'checked' : ''} aria-label="Đáp án đúng ${letters[oi]}"><span class="quiz-option-label">${letters[oi]}.</span><input class="quiz-option-input" data-option-q="${qi}" data-option-i="${oi}" value="${escapeHTML(option)}" placeholder="Lựa chọn ${letters[oi]}" aria-label="Lựa chọn ${letters[oi]}"></label>`).join('')}</div></article>`).join('');
+    node('quiz-preview').classList.toggle('is-hidden', !draft.length);
+  }
+  function validateDraft() {
+    if (!draft.length) return 'Chưa có câu hỏi nào để lưu.';
+    for (let i = 0; i < draft.length; i++) {
+      const q = draft[i];
+      if (!q.prompt.trim()) return `Câu ${i + 1} đang để trống.`;
+      if (q.options.length < 2 || q.options.some(o => !o.trim())) return `Câu ${i + 1} cần có ít nhất 2 lựa chọn và không để trống.`;
+      if (q.correct < 0 || q.correct >= q.options.length) return `Hãy đánh dấu đáp án đúng cho câu ${i + 1}.`;
+    }
+    return '';
+  }
+  function pinCode() { return String(Math.floor(100000 + Math.random() * 900000)); }
+  async function createQuiz() {
+    hideNotice();
+    if (!user) { notice('Đăng nhập để lưu quiz và tạo đường dẫn chia sẻ.', true); return; }
+    const title = node('quiz-title').value.trim() || parsedTitle.replace(/\.[^.]+$/, '') || 'Bộ câu hỏi mới';
+    const problem = validateDraft();
+    if (problem) { notice(problem, true); return; }
+    const button = node('quiz-save'); button.disabled = true; button.textContent = 'Đang lưu…';
+    const questionData = draft.map(q => ({ prompt: q.prompt.trim(), options: q.options.map(x => x.trim()), correct: q.correct }));
+    let result;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      result = await client.from('quizzes').insert({ owner_id: user.id, title, pin: pinCode(), question_data: questionData }).select('id,title,pin,question_data,created_at').single();
+      if (!result.error || result.error.code !== '23505') break;
+    }
+    button.disabled = false; button.innerHTML = 'Lưu và tạo mã chia sẻ <span>→</span>';
+    if (result.error) { notice(`Không lưu được quiz: ${result.error.message}. Nếu vừa cài tính năng, hãy chạy supabase/quiz.sql.`, true); return; }
+    showShare(result.data);
+    await loadLibrary();
+    notice('Đã lưu bộ quiz. Hãy gửi đường dẫn hoặc mã PIN cho người học.');
+  }
+  function showShare(quiz) {
+    const card = node('quiz-share-card');
+    const url = new URL(window.location.href); url.search = ''; url.hash = ''; url.searchParams.set('quiz', quiz.id);
+    card.dataset.url = url.toString(); card.dataset.pin = quiz.pin;
+    card.innerHTML = `<h3 class="quiz-share-title">${escapeHTML(quiz.title)}</h3><div class="quiz-share-meta">Đã sẵn sàng để chia sẻ</div><div class="quiz-share-code">${escapeHTML(quiz.pin)}</div><div class="quiz-share-link">${escapeHTML(url.toString())}</div><div class="quiz-share-actions"><button class="quiz-mini-button" id="quiz-copy-link" type="button">Sao chép link</button><button class="quiz-mini-button" id="quiz-copy-pin" type="button">Sao chép PIN</button></div>`;
+    card.classList.remove('is-hidden');
+    node('quiz-copy-link').onclick = () => copyText(url.toString(), 'Đã sao chép link chia sẻ.');
+    node('quiz-copy-pin').onclick = () => copyText(quiz.pin, 'Đã sao chép mã PIN.');
+  }
+  async function copyText(text, message) {
+    try { await navigator.clipboard.writeText(text); notice(message); }
+    catch { notice(`Không sao chép được tự động. Bạn có thể chọn và sao chép: ${text}`, true); }
+  }
+
+  async function loadLibrary() {
+    const box = node('quiz-library');
+    if (!user || !client) { box.innerHTML = '<div class="quiz-empty">Đăng nhập để xem và quản lý các bộ quiz của bạn.</div>'; return; }
+    const { data, error } = await client.from('quizzes').select('id,title,pin,question_data,created_at').eq('owner_id', user.id).order('created_at', { ascending: false });
+    if (error) { box.innerHTML = `<div class="quiz-empty">Chưa tải được danh sách quiz. Hãy chạy supabase/quiz.sql nếu đây là lần cài đầu.</div>`; return; }
+    if (!data?.length) { box.innerHTML = '<div class="quiz-empty">Chưa có bộ quiz nào. Tải file Word hoặc PDF để tạo bộ đầu tiên.</div>'; return; }
+    box.innerHTML = data.map(q => `<div class="quiz-library-item"><div><div class="quiz-library-title">${escapeHTML(q.title)}</div><div class="quiz-library-meta">${q.question_data?.length || 0} câu · PIN ${escapeHTML(q.pin)}</div></div><div class="quiz-library-actions"><button class="quiz-mini-button" data-open-quiz="${q.id}" type="button">Học</button><button class="quiz-mini-button" data-share-quiz="${q.id}" type="button">Chia sẻ</button></div></div>`).join('');
+    box.querySelectorAll('[data-open-quiz]').forEach(b => b.onclick = () => openById(b.dataset.openQuiz));
+    box.querySelectorAll('[data-share-quiz]').forEach(b => b.onclick = () => showShare(data.find(q => q.id === b.dataset.shareQuiz)));
+  }
+
+  function renderAuthGate() {
+    const container = node('quiz-library');
+    container.innerHTML = `<div class="quiz-auth-gate"><h3>Đăng nhập để lưu quiz</h3><p>Bạn có thể dùng cùng email và mật khẩu đã tạo ở mục Chia tiền chi tiêu. Quiz đã chia sẻ vẫn mở được bằng link hoặc mã PIN.</p><form id="quiz-auth-form" class="quiz-auth-form"><label class="field-label">EMAIL<input id="quiz-auth-email" class="quiz-input" type="email" autocomplete="email" required placeholder="ten@email.com"></label><label class="field-label">MẬT KHẨU<input id="quiz-auth-password" class="quiz-input" type="password" minlength="8" autocomplete="current-password" required placeholder="Ít nhất 8 ký tự"></label><div class="quiz-auth-actions"><button class="quiz-mini-button" type="submit">Đăng nhập</button><button class="quiz-mini-button" type="button" id="quiz-auth-signup">Tạo tài khoản</button></div></form></div>`;
+    node('quiz-auth-form').onsubmit = async e => { e.preventDefault(); const { data, error } = await client.auth.signInWithPassword({ email: node('quiz-auth-email').value.trim(), password: node('quiz-auth-password').value }); if (error) notice(error.message, true); else { user = data.user; await loadLibrary(); notice('Đã đăng nhập. Bạn có thể lưu và quản lý quiz.'); } };
+    node('quiz-auth-signup').onclick = async () => { const email = node('quiz-auth-email').value.trim(), password = node('quiz-auth-password').value; if (!email || password.length < 8) { notice('Nhập email và mật khẩu ít nhất 8 ký tự để tạo tài khoản.', true); return; } const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.href.split('#')[0] } }); if (error) notice(error.message, true); else if (data.session) { user = data.user; await loadLibrary(); notice('Đã tạo tài khoản.'); } else notice('Đã gửi thư xác nhận. Xác nhận email rồi quay lại đăng nhập.'); };
+  }
+
+  async function openById(id) {
+    hideNotice();
+    const { data, error } = await client.rpc('quiz_get_public', { p_quiz_id: id });
+    if (error || !data) { notice('Không tìm thấy bộ quiz này. Hãy kiểm tra lại đường dẫn hoặc cài đặt supabase/quiz.sql.', true); return; }
+    startQuiz(data);
+  }
+  async function openByPin(pin) {
+    hideNotice();
+    const { data, error } = await client.rpc('quiz_join_by_pin', { p_pin: pin });
+    if (error || !data) { notice('Không tìm thấy mã PIN này. Kiểm tra đủ 6 chữ số hoặc hỏi người tạo bộ quiz.', true); return; }
+    startQuiz(data);
+  }
+  function startQuiz(data) {
+    activeQuiz = safeQuiz(data); currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); totalCorrect = 0;
+    node('quiz-workspace').classList.add('is-hidden'); node('quiz-play').classList.remove('is-hidden');
+    renderQuestion();
+    document.querySelector('.tab[data-page="quizzes"]').click();
+    node('quiz-play').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderQuestion() {
+    if (!activeQuiz) return;
+    const q = activeQuiz.questions[currentIndex];
+    const pct = Math.round(((currentIndex + (selected[currentIndex] >= 0 ? 1 : 0)) / activeQuiz.questions.length) * 100);
+    const resultMode = currentIndex >= activeQuiz.questions.length;
+    if (resultMode) { renderResult(); return; }
+    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">Học theo nhịp của bạn · có thể mở lại để ôn tập</div></div><button class="text-button" id="quiz-close-play" type="button">Thoát</button></div><div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div><div class="quiz-progress-label"><span>Câu ${currentIndex + 1} / ${activeQuiz.questions.length}</span><span>Đúng ${totalCorrect}</span></div><div class="quiz-question-prompt">${escapeHTML(q.prompt)}</div><div class="quiz-answer-list">${q.options.map((o, oi) => `<button class="quiz-answer-button" data-answer="${oi}" type="button"><span class="quiz-answer-letter">${letters[oi]}</span><span>${escapeHTML(o)}</span></button>`).join('')}</div><div id="quiz-answer-feedback" class="quiz-answer-feedback"></div><div class="quiz-next-row"><span class="quiz-progress-label">${currentIndex + 1} / ${activeQuiz.questions.length}</span><button id="quiz-next" class="primary-button" type="button" disabled>${currentIndex + 1 === activeQuiz.questions.length ? 'Xem kết quả' : 'Câu tiếp theo'} <span>→</span></button></div>`;
+    node('quiz-close-play').onclick = () => { activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
+    node('quiz-play').querySelectorAll('[data-answer]').forEach(button => button.onclick = () => chooseAnswer(Number(button.dataset.answer)));
+    node('quiz-next').onclick = () => { currentIndex++; renderQuestion(); };
+  }
+  async function chooseAnswer(index) {
+    if (selected[currentIndex] >= 0) return;
+    const q = activeQuiz.questions[currentIndex]; selected[currentIndex] = index;
+    let correctIndex = -1;
+    const { data } = await client.rpc('quiz_check_answer', { p_quiz_id: activeQuiz.id, p_question_index: currentIndex, p_answer_index: index });
+    if (data && typeof data.correct_index === 'number') correctIndex = data.correct_index;
+    revealed[currentIndex] = correctIndex;
+    const isCorrect = correctIndex >= 0 ? index === correctIndex : !!data?.correct;
+    if (isCorrect) totalCorrect++;
+    node('quiz-play').querySelectorAll('[data-answer]').forEach(button => {
+      const option = Number(button.dataset.answer); button.disabled = true;
+      if (correctIndex === option) button.classList.add('correct');
+      else if (index === option) button.classList.add('incorrect');
+    });
+    const feedback = node('quiz-answer-feedback');
+    feedback.textContent = isCorrect ? 'Chính xác! Làm tốt lắm.' : correctIndex >= 0 ? `Chưa đúng. Đáp án là ${letters[correctIndex]}.` : 'Đã ghi nhận lựa chọn.';
+    feedback.className = `quiz-answer-feedback ${isCorrect ? 'good' : 'bad'}`;
+    node('quiz-next').disabled = false;
+  }
+  async function renderResult() {
+    const { data, error } = await client.rpc('quiz_submit_attempt', { p_quiz_id: activeQuiz.id, p_answers: selected });
+    const correct = data?.score ?? totalCorrect, total = data?.total ?? activeQuiz.questions.length;
+    const pct = total ? Math.round(correct / total * 100) : 0;
+    const message = pct === 100 ? 'Bạn đã nắm rất chắc nội dung này.' : pct >= 70 ? 'Rất khá! Ôn lại vài câu chưa đúng nhé.' : 'Bạn có thể làm lại để ghi nhớ tốt hơn.';
+    const review = activeQuiz.questions.map((q, i) => { const right = data?.correct_answers?.[i] ?? revealed[i]; return `<div class="quiz-review-item"><strong>${i + 1}. ${escapeHTML(q.prompt)}</strong>${selected[i] >= 0 ? `Bạn chọn: ${letters[selected[i]]}. ${escapeHTML(q.options[selected[i]])}` : 'Bạn chưa chọn đáp án'}${right >= 0 ? `<br>Đáp án đúng: ${letters[right]}. ${escapeHTML(q.options[right])}` : ''}</div>`; }).join('');
+    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">${error ? 'Kết quả trong lượt học này' : 'Đã lưu kết quả lượt học'}</div></div><button class="text-button" id="quiz-close-result" type="button">Đóng</button></div><div class="quiz-result"><div class="quiz-result-mark">${pct >= 70 ? '✓' : '↻'}</div><h3>Hoàn thành!</h3><div class="quiz-result-score">${correct} / ${total}</div><div class="quiz-result-copy">${pct}% câu đúng · ${message}</div><button id="quiz-retry" class="primary-button" type="button">Học lại bộ này <span>↻</span></button></div><div class="quiz-review">${review}</div>`;
+    node('quiz-close-result').onclick = () => { activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
+    node('quiz-retry').onclick = () => startQuiz(activeQuiz);
+  }
+
+  async function init() {
+    const configOk = window.supabase?.createClient && config.url?.startsWith('https://') && config.publishableKey;
+    if (!configOk) { notice('Dịch vụ lưu trữ quiz chưa được cấu hình.', true); return; }
+    client = window.supabase.createClient(config.url, config.publishableKey);
+    const { data } = await client.auth.getSession(); user = data?.session?.user || null;
+    if (user) loadLibrary(); else renderAuthGate();
+    client.auth.onAuthStateChange((_event, session) => { user = session?.user || null; if (user) loadLibrary(); else renderAuthGate(); });
+    const quizId = new URLSearchParams(window.location.search).get('quiz');
+    if (quizId) openById(quizId);
+  }
+
+  node('quiz-file').addEventListener('change', async e => {
+    const file = e.target.files?.[0]; if (!file) return;
+    hideNotice(); node('quiz-title').value = file.name.replace(/\.[^.]+$/, ''); parsedTitle = file.name;
+    try {
+      notice('Đang đọc tài liệu…');
+      const text = await extractFile(file); draft = parseQuestions(text);
+      if (!draft.length) { node('quiz-preview').classList.add('is-hidden'); notice('Chưa nhận diện được câu hỏi. Hãy dùng dạng: Câu 1: ...; A. ...; B. ...; Đáp án: A. Bạn cũng có thể tự thêm câu bằng nút Thêm câu.', true); return; }
+      renderEditor();
+      const missing = draft.filter(q => q.correct < 0 || q.correct >= q.options.length).length;
+      notice(`Đã nhận diện ${draft.length} câu hỏi${missing ? ` · ${missing} câu cần bạn đánh dấu đáp án đúng` : ''}. Vui lòng kiểm tra lại trước khi lưu.`);
+    } catch (error) { notice(error.message || 'Không đọc được file này.', true); }
+  });
+  node('quiz-add-question').onclick = () => { draft.push({ prompt: '', options: ['', '', '', ''], correct: -1 }); renderEditor(); };
+  node('quiz-question-editor').addEventListener('input', e => {
+    if (e.target.matches('[data-prompt]')) draft[Number(e.target.dataset.prompt)].prompt = e.target.value;
+    if (e.target.matches('[data-option-q]')) draft[Number(e.target.dataset.optionQ)].options[Number(e.target.dataset.optionI)] = e.target.value;
+  });
+  node('quiz-question-editor').addEventListener('change', e => { if (e.target.matches('[data-correct-q]')) { draft[Number(e.target.dataset.correctQ)].correct = Number(e.target.value); renderEditor(); } });
+  node('quiz-question-editor').addEventListener('click', e => { const b = e.target.closest('[data-remove-question]'); if (b) { draft.splice(Number(b.dataset.removeQuestion), 1); renderEditor(); } });
+  node('quiz-save').onclick = createQuiz;
+  node('quiz-refresh').onclick = loadLibrary;
+  node('quiz-join-form').onsubmit = e => { e.preventDefault(); openByPin(node('quiz-pin').value.trim()); };
+  node('quiz-pin').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
+  document.querySelectorAll('.tab[data-page="quizzes"]').forEach(tab => tab.addEventListener('click', () => { if (user) loadLibrary(); }));
+  init();
+})();

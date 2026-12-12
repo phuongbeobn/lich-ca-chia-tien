@@ -1,4 +1,4 @@
--- Telegram reminders for an existing Nhịp Sống Supabase project.
+-- Telegram reminders for an existing Quang Phương Supabase project.
 create table if not exists public.task_reminders (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,

@@ -117,7 +117,7 @@ $$;
 
 
 -- Personal reminders and Telegram delivery.
--- Add this to an existing Nhịp Sống Supabase project.
+-- Add this to an existing Quang Phương Supabase project.
 create table if not exists public.task_reminders (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,

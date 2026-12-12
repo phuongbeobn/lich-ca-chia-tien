@@ -3,7 +3,7 @@
   const node = (id) => document.getElementById(id);
   const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const letters = 'ABCDEFGH';
-  let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, selected = [], revealed = [], currentIndex = 0, totalCorrect = 0;
+  let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, selected = [], revealed = [], questionOutcomes = [], retrying = [], currentIndex = 0, totalCorrect = 0;
   const notice = (text, error = false) => { const el = node('quiz-notice'); el.textContent = text; el.className = `quiz-notice show${error ? ' error' : ''}`; };
   const hideNotice = () => { node('quiz-notice').className = 'quiz-notice'; };
   const safeQuiz = (quiz) => ({ id: quiz.id, title: quiz.title, questions: quiz.questions || [] });
@@ -204,15 +204,16 @@
     startQuiz(data);
   }
   function startQuiz(data) {
-    activeQuiz = safeQuiz(data); currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); totalCorrect = 0;
+    activeQuiz = safeQuiz(data); currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); questionOutcomes = Array(activeQuiz.questions.length).fill(null); retrying = Array(activeQuiz.questions.length).fill(false); totalCorrect = 0;
     node('quiz-workspace').classList.add('is-hidden'); node('quiz-play').classList.remove('is-hidden');
     renderQuestion();
     document.querySelector('.tab[data-page="quizzes"]').click();
     node('quiz-play').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function questionStatus(index) {
-    if (selected[index] < 0 || revealed[index] === null) return 'unanswered';
-    return revealed[index] >= 0 && selected[index] === revealed[index] ? 'correct' : 'wrong';
+    if (questionOutcomes[index] === true) return 'correct';
+    if (questionOutcomes[index] === false) return 'wrong';
+    return 'unanswered';
   }
   function renderQuestionHistory() {
     const statuses = activeQuiz.questions.map((_q, index) => questionStatus(index));
@@ -222,12 +223,13 @@
   }
   function goToQuestion(index) {
     if (!activeQuiz || index < 0 || index >= activeQuiz.questions.length) return;
-    if (questionStatus(index) === 'wrong') { selected[index] = -1; revealed[index] = null; }
+    if (questionStatus(index) === 'wrong') { retrying[index] = true; selected[index] = -1; revealed[index] = null; }
     currentIndex = index;
     renderQuestion();
     node('quiz-play').querySelector(`[data-nav-question="${index}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   function retryCurrentQuestion() {
+    retrying[currentIndex] = true;
     selected[currentIndex] = -1;
     revealed[currentIndex] = null;
     renderQuestion();
@@ -237,7 +239,7 @@
     if (currentIndex >= activeQuiz.questions.length) { renderResult(); return; }
     const q = activeQuiz.questions[currentIndex];
     const statuses = activeQuiz.questions.map((_item, index) => questionStatus(index));
-    const answeredCount = statuses.filter(status => status !== 'unanswered').length;
+    const answeredCount = statuses.filter((status, index) => status !== 'unanswered' && !retrying[index]).length;
     totalCorrect = statuses.filter(status => status === 'correct').length;
     const wrongCount = statuses.filter(status => status === 'wrong').length;
     const remainingCount = activeQuiz.questions.length - answeredCount;
@@ -258,15 +260,20 @@
   }
   async function chooseAnswer(index) {
     if (selected[currentIndex] >= 0) return;
-    selected[currentIndex] = index;
-    const { data, error } = await client.rpc('quiz_check_answer', { p_quiz_id: activeQuiz.id, p_question_index: currentIndex, p_answer_index: index });
+    const questionIndex = currentIndex, quizId = activeQuiz.id;
+    selected[questionIndex] = index;
+    const { data, error } = await client.rpc('quiz_check_answer', { p_quiz_id: quizId, p_question_index: questionIndex, p_answer_index: index });
     if (error || !data || typeof data.correct_index !== 'number') {
-      selected[currentIndex] = -1;
-      node('quiz-answer-feedback').textContent = 'Chưa kiểm tra được đáp án. Hãy thử lại.';
-      node('quiz-answer-feedback').className = 'quiz-answer-feedback bad';
+      selected[questionIndex] = -1;
+      if (currentIndex === questionIndex) {
+        node('quiz-answer-feedback').textContent = 'Chưa kiểm tra được đáp án. Hãy thử lại.';
+        node('quiz-answer-feedback').className = 'quiz-answer-feedback bad';
+      }
       return;
     }
-    revealed[currentIndex] = data.correct_index;
+    revealed[questionIndex] = data.correct_index;
+    questionOutcomes[questionIndex] = index === data.correct_index;
+    retrying[questionIndex] = false;
     renderQuestion();
   }
   async function renderResult() {

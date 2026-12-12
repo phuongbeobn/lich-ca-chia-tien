@@ -54,8 +54,8 @@
           <div class="quiz-columns">
             <div class="quiz-main-column">
               <article class="card quiz-import-card"><div class="quiz-card-heading"><div><div class="card-kicker">BẮT ĐẦU TỪ TÀI LIỆU CỦA BẠN</div><h3>Tạo bộ câu hỏi</h3><p>Tải file lên, kiểm tra bản đọc trước khi lưu.</p></div><span class="quiz-card-icon">↥</span></div>
-                <label class="field-label" for="quiz-file">CHỌN FILE WORD HOẶC PDF</label><input id="quiz-file" class="quiz-file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-                <div class="quiz-file-help">Hỗ trợ DOCX và PDF có thể chọn/bôi đen văn bản. PDF scan cần OCR và hiện chưa đọc được trực tiếp.</div>
+                <label class="field-label" for="quiz-file">CHỌN FILE EXCEL, WORD HOẶC PDF</label><input id="quiz-file" class="quiz-file" type="file" accept=".xlsx,.docx,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                <div class="quiz-file-help">Excel có cột câu hỏi, lựa chọn A–D và đáp án sẽ được nhập trực tiếp. PDF scan cần OCR và hiện chưa đọc được.</div>
                 <label class="field-label" for="quiz-title">TÊN BỘ QUIZ</label><input id="quiz-title" class="quiz-input" maxlength="120" placeholder="Ví dụ: Ôn tập chương 1"><button id="quiz-add-question" class="secondary-button" type="button">+ Tự nhập câu hỏi</button>
                 <div id="quiz-preview" class="quiz-preview is-hidden"><div class="quiz-preview-heading"><strong id="quiz-question-count">0 câu hỏi</strong></div><div id="quiz-question-editor"></div><button id="quiz-save" class="primary-button" type="button">Lưu và tạo mã chia sẻ <span>→</span></button></div>
               </article>
@@ -71,9 +71,10 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="supabase-config.js?v=1"></script>
   <script src="app.js?v=23"></script>
   <script src="reminders.js?v=3"></script>
-  <script src="quiz.js?v=1"></script>
+  <script src="quiz.js?v=2"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ create table if not exists public.quizzes (
   owner_id uuid not null references auth.users(id) on delete cascade,
   title text not null check (char_length(title) between 1 and 120),
   pin text not null unique check (pin ~ '^[0-9]{6}$'),
-  question_data jsonb not null check (jsonb_typeof(question_data) = 'array' and jsonb_array_length(question_data) between 1 and 200),
+  question_data jsonb not null check (jsonb_typeof(question_data) = 'array' and jsonb_array_length(question_data) between 1 and 1000),
   created_at timestamptz not null default now()
 );
 

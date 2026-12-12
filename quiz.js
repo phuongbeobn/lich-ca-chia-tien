@@ -62,6 +62,41 @@
   async function extractFile(file) {
     const ext = file.name.split('.').pop().toLowerCase();
     const buffer = await file.arrayBuffer();
+    if (ext === 'xlsx') {
+      if (!window.XLSX) throw new Error('Chưa tải được bộ đọc Excel. Hãy kiểm tra kết nối mạng rồi thử lại.');
+      const workbook = window.XLSX.read(buffer, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!sheet) throw new Error('Workbook không có worksheet để nhập.');
+      const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true });
+      const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').trim().toLowerCase().replace(/\s+/g, ' ');
+      let headerIndex = -1, headers = [];
+      for (let i = 0; i < Math.min(rows.length, 20); i++) {
+        const candidate = (rows[i] || []).map(normalize);
+        if (candidate.some(x => x.includes('cau hoi')) && candidate.some(x => /^(dap an|dap an dung|answer|correct answer)$/.test(x))) { headerIndex = i; headers = candidate; break; }
+      }
+      if (headerIndex < 0) throw new Error('Không tìm thấy hàng tiêu đề. Cần có cột “Câu hỏi” và “Đáp án”.');
+      const qCol = headers.findIndex(x => x.includes('cau hoi'));
+      const answerCol = headers.findIndex(x => /^(dap an|dap an dung|answer|correct answer)$/.test(x));
+      const numberCol = headers.findIndex(x => /^(tt|stt|so thu tu|number|no\.?|#)$/.test(x));
+      const optionCols = letters.slice(0, 8).split('').map(letter => headers.findIndex(x => x === letter.toLowerCase() || new RegExp(`^(?:dap an|lua chon|phuong an|option)\\s+${letter.toLowerCase()}$`).test(x)));
+      if (optionCols.slice(0, 2).some(i => i < 0)) throw new Error('Không nhận diện được ít nhất hai cột lựa chọn. Hãy đặt tiêu đề A, B, C, D hoặc “Đáp án A”, “Đáp án B”…');
+      const output = [];
+      for (let i = headerIndex + 1; i < rows.length; i++) {
+        const row = rows[i] || [];
+        const prompt = String(row[qCol] ?? '').trim();
+        if (!prompt) continue;
+        const indexedOptions = optionCols.map((col, optionIndex) => ({ text: String(col >= 0 ? row[col] ?? '' : '').trim(), optionIndex })).filter(o => o.text);
+        const rawAnswer = row[answerCol];
+        const answerText = String(rawAnswer ?? '').trim().toUpperCase();
+        let sourceAnswer = -1;
+        if (typeof rawAnswer === 'number' && Number.isInteger(rawAnswer)) sourceAnswer = rawAnswer - 1;
+        else if (/^[1-8]$/.test(answerText)) sourceAnswer = Number(answerText) - 1;
+        else if (/^[A-H]$/.test(answerText)) sourceAnswer = letters.indexOf(answerText);
+        const mappedCorrect = indexedOptions.findIndex(o => o.optionIndex === sourceAnswer);
+        output.push({ prompt, options: indexedOptions.map(o => o.text), correct: mappedCorrect, sourceNumber: numberCol >= 0 ? String(row[numberCol] || output.length + 1) : String(output.length + 1) });
+      }
+      return output;
+    }
     if (ext === 'docx') {
       if (!window.mammoth) throw new Error('Chưa tải được bộ đọc Word. Hãy kiểm tra kết nối mạng rồi thử lại.');
       return (await window.mammoth.extractRawText({ arrayBuffer: buffer })).value;
@@ -86,12 +121,12 @@
       }
       return pages.join('\n');
     }
-    throw new Error('Chỉ hỗ trợ file .docx và .pdf.');
+    throw new Error('Chỉ hỗ trợ file .xlsx, .docx và .pdf.');
   }
 
   function renderEditor() {
     node('quiz-question-count').textContent = `${draft.length} câu hỏi`;
-    node('quiz-question-editor').innerHTML = draft.map((q, qi) => `<article class="quiz-edit-question" data-q-index="${qi}"><div class="quiz-edit-head"><span>CÂU ${qi + 1}</span><button class="quiz-remove-question" type="button" data-remove-question="${qi}">Xóa câu</button></div><textarea class="quiz-question-text" data-prompt="${qi}" aria-label="Nội dung câu ${qi + 1}" placeholder="Nhập câu hỏi">${escapeHTML(q.prompt)}</textarea><div class="quiz-option-list">${q.options.map((option, oi) => `<label class="quiz-option-row${q.correct === oi ? ' correct' : ''}"><input type="radio" name="correct-${qi}" data-correct-q="${qi}" value="${oi}" ${q.correct === oi ? 'checked' : ''} aria-label="Đáp án đúng ${letters[oi]}"><span class="quiz-option-label">${letters[oi]}.</span><input class="quiz-option-input" data-option-q="${qi}" data-option-i="${oi}" value="${escapeHTML(option)}" placeholder="Lựa chọn ${letters[oi]}" aria-label="Lựa chọn ${letters[oi]}"></label>`).join('')}</div></article>`).join('');
+    node('quiz-question-editor').innerHTML = draft.map((q, qi) => `<article class="quiz-edit-question" data-q-index="${qi}"><div class="quiz-edit-head"><span>CÂU ${escapeHTML(q.sourceNumber || qi + 1)}</span><button class="quiz-remove-question" type="button" data-remove-question="${qi}">Xóa câu</button></div><textarea class="quiz-question-text" data-prompt="${qi}" aria-label="Nội dung câu ${qi + 1}" placeholder="Nhập câu hỏi">${escapeHTML(q.prompt)}</textarea><div class="quiz-option-list">${q.options.map((option, oi) => `<label class="quiz-option-row${q.correct === oi ? ' correct' : ''}"><input type="radio" name="correct-${qi}" data-correct-q="${qi}" value="${oi}" ${q.correct === oi ? 'checked' : ''} aria-label="Đáp án đúng ${letters[oi]}"><span class="quiz-option-label">${letters[oi]}.</span><input class="quiz-option-input" data-option-q="${qi}" data-option-i="${oi}" value="${escapeHTML(option)}" placeholder="Lựa chọn ${letters[oi]}" aria-label="Lựa chọn ${letters[oi]}"></label>`).join('')}</div></article>`).join('');
     node('quiz-preview').classList.toggle('is-hidden', !draft.length);
   }
   function validateDraft() {
@@ -236,7 +271,7 @@
       if (!draft.length) { node('quiz-preview').classList.add('is-hidden'); notice('Chưa nhận diện được câu hỏi. Hãy dùng dạng: Câu 1: ...; A. ...; B. ...; Đáp án: A. Bạn cũng có thể tự thêm câu bằng nút Thêm câu.', true); return; }
       renderEditor();
       const missing = draft.filter(q => q.correct < 0 || q.correct >= q.options.length).length;
-      notice(`Đã nhận diện ${draft.length} câu hỏi${missing ? ` · ${missing} câu cần bạn đánh dấu đáp án đúng` : ''}. Vui lòng kiểm tra lại trước khi lưu.`);
+        notice(`Đã nhận diện ${draft.length} câu hỏi${missing ? ` · ${missing} câu cần bạn đánh dấu đáp án đúng` : ''}. Vui lòng kiểm tra lại trước khi lưu.`);
     } catch (error) { notice(error.message || 'Không đọc được file này.', true); }
   });
   node('quiz-add-question').onclick = () => { draft.push({ prompt: '', options: ['', '', '', ''], correct: -1 }); renderEditor(); };

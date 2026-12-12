@@ -10,7 +10,7 @@
 - Người đăng nhập bằng email sẽ tự vào quỹ công khai; mọi tài khoản đều có thể xem, thêm và xóa khoản chi trong quỹ.
 - Khoản chi được lưu trong Supabase và cập nhật trực tiếp trên các thiết bị.
 - Trước khi cấu hình Supabase, trang giữ chế độ lưu cục bộ và báo rõ rằng dữ liệu chưa được đồng bộ. Khoản chi cũ có thể được nhập vào nhóm sau khi kết nối.
-- Tạo quiz từ file Word `.docx` hoặc PDF có văn bản; xem trước, sửa câu hỏi/đáp án rồi chia sẻ bằng đường dẫn hoặc PIN 6 chữ số.
+- Tạo quiz từ bảng Excel `.xlsx`, file Word `.docx` hoặc PDF có văn bản; xem trước, sửa câu hỏi/đáp án rồi chia sẻ bằng đường dẫn hoặc PIN 6 chữ số.
 - Người học có thể vào bằng PIN hoặc link, trả lời từng câu, xem tiến độ, đáp án đúng và điểm cuối bài. Không cần đăng nhập để học.
 
 ## Chạy trên máy
@@ -63,7 +63,7 @@ Kết nối Telegram được lưu theo người dùng; bot chỉ gửi lời nh
 ## Tab Học bằng Quiz
 
 - Trong Supabase SQL Editor, chạy `supabase/quiz.sql` một lần để tạo bảng quiz, lượt học, quyền RLS và các RPC công khai cho link/PIN.
-- Người tạo đăng nhập bằng cùng tài khoản email của ứng dụng, tải file `.docx` hoặc PDF, kiểm tra phần xem trước và tự đánh dấu đáp án đúng trước khi lưu.
+- Người tạo đăng nhập bằng cùng tài khoản email của ứng dụng, tải file `.xlsx`, `.docx` hoặc PDF, kiểm tra phần xem trước và tự đánh dấu đáp án đúng trước khi lưu. Excel được đọc từ worksheet đầu tiên và cần có hàng tiêu đề `Câu hỏi`, các cột lựa chọn `A`–`D` và cột `Đáp án`.
 - Để nhận diện tự động ổn định, mỗi câu nên có dạng `Câu 1: ...`, các lựa chọn `A. ...`, `B. ...` (có thể thêm C/D), và dòng `Đáp án: B`. Nếu tài liệu dùng bố cục khác, chỉnh câu hỏi trong bản xem trước hoặc thêm câu thủ công.
 - PDF cần có lớp văn bản có thể chọn/bôi đen. PDF scan dạng ảnh chưa được OCR.
 - Người học mở link chia sẻ hoặc nhập PIN 6 chữ số. Đáp án được trả qua RPC khi người học chọn câu; bảng quiz không cấp quyền đọc trực tiếp cho tài khoản công khai. Kết quả mỗi lượt được lưu, còn màn hình hiện điểm và phần ôn đáp án.

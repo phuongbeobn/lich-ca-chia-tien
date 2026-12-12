@@ -267,7 +267,8 @@
     hideNotice(); node('quiz-title').value = file.name.replace(/\.[^.]+$/, ''); parsedTitle = file.name;
     try {
       notice('Đang đọc tài liệu…');
-      const text = await extractFile(file); draft = parseQuestions(text);
+      const extracted = await extractFile(file);
+      draft = Array.isArray(extracted) ? extracted : parseQuestions(extracted);
       if (!draft.length) { node('quiz-preview').classList.add('is-hidden'); notice('Chưa nhận diện được câu hỏi. Hãy dùng dạng: Câu 1: ...; A. ...; B. ...; Đáp án: A. Bạn cũng có thể tự thêm câu bằng nút Thêm câu.', true); return; }
       renderEditor();
       const missing = draft.filter(q => q.correct < 0 || q.correct >= q.options.length).length;

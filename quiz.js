@@ -3,10 +3,28 @@
   const node = (id) => document.getElementById(id);
   const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const letters = 'ABCDEFGH';
+  const progressKey = id => `quiz-progress:${id}`;
+  const activeProgressKey = 'quiz-progress:active';
   let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, selected = [], revealed = [], questionOutcomes = [], retrying = [], currentIndex = 0, totalCorrect = 0;
   const notice = (text, error = false) => { const el = node('quiz-notice'); el.textContent = text; el.className = `quiz-notice show${error ? ' error' : ''}`; };
   const hideNotice = () => { node('quiz-notice').className = 'quiz-notice'; };
   const safeQuiz = (quiz) => ({ id: quiz.id, title: quiz.title, questions: quiz.questions || [] });
+
+  function saveProgress() {
+    if (!activeQuiz) return;
+    try {
+      localStorage.setItem(progressKey(activeQuiz.id), JSON.stringify({
+        quiz: safeQuiz(activeQuiz), currentIndex, selected, revealed, questionOutcomes, retrying
+      }));
+      localStorage.setItem(activeProgressKey, String(activeQuiz.id));
+    } catch (error) { console.warn('Không lưu được tiến độ quiz trên thiết bị này.', error); }
+  }
+  function clearProgress(id, clearAnswers = true) {
+    try {
+      if (clearAnswers) localStorage.removeItem(progressKey(id));
+      if (localStorage.getItem(activeProgressKey) === String(id)) localStorage.removeItem(activeProgressKey);
+    } catch (error) { console.warn('Không xóa được tiến độ quiz đã lưu.', error); }
+  }
 
   function normalizeLines(text) {
     return text.replace(/\u00a0/g, ' ').replace(/[\t ]+\n/g, '\n').replace(/\r/g, '\n').split('\n').map(line => line.trim()).filter(Boolean);
@@ -205,7 +223,18 @@
   }
   function startQuiz(data) {
     activeQuiz = safeQuiz(data); currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); questionOutcomes = Array(activeQuiz.questions.length).fill(null); retrying = Array(activeQuiz.questions.length).fill(false); totalCorrect = 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem(progressKey(activeQuiz.id)) || 'null');
+      if (saved?.quiz?.id === activeQuiz.id && saved.selected?.length === activeQuiz.questions.length) {
+        currentIndex = Math.max(0, Math.min(Number(saved.currentIndex) || 0, activeQuiz.questions.length - 1));
+        selected = saved.selected.map((answer, i) => Number.isInteger(answer) && answer >= -1 && answer < activeQuiz.questions[i].options.length ? answer : -1);
+        revealed = Array.from({ length: activeQuiz.questions.length }, (_v, i) => Number.isInteger(saved.revealed?.[i]) ? saved.revealed[i] : null);
+        questionOutcomes = Array.from({ length: activeQuiz.questions.length }, (_v, i) => typeof saved.questionOutcomes?.[i] === 'boolean' ? saved.questionOutcomes[i] : null);
+        retrying = Array.from({ length: activeQuiz.questions.length }, (_v, i) => saved.retrying?.[i] === true);
+      }
+    } catch (error) { console.warn('Không khôi phục được tiến độ quiz đã lưu.', error); }
     node('quiz-workspace').classList.add('is-hidden'); node('quiz-play').classList.remove('is-hidden');
+    saveProgress();
     renderQuestion();
     document.querySelector('.tab[data-page="quizzes"]').click();
     node('quiz-play').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -219,12 +248,13 @@
     const statuses = activeQuiz.questions.map((_q, index) => questionStatus(index));
     const correctCount = statuses.filter(status => status === 'correct').length;
     const wrongCount = statuses.filter(status => status === 'wrong').length;
-    return `<aside class="quiz-history-panel" aria-label="Lịch sử câu hỏi"><div class="quiz-history-heading"><div><div class="card-kicker">TIẾN ĐỘ CÂU HỎI</div><h4>Lịch sử của bạn</h4></div><span>${activeQuiz.questions.length}</span></div><p class="quiz-history-hint">Chạm một số để mở câu đó</p><div class="quiz-history-legend"><span><i class="wrong"></i>Cần làm lại</span><span><i class="correct"></i>Đã đúng</span><span><i class="unanswered"></i>Chưa làm</span></div><div class="quiz-history-grid" aria-label="Danh sách tất cả ${activeQuiz.questions.length} câu">${statuses.map((status, index) => `<button class="quiz-history-number ${status}${index === currentIndex ? ' current' : ''}" type="button" data-nav-question="${index}" aria-label="Câu ${index + 1}: ${status === 'correct' ? 'đã trả lời đúng' : status === 'wrong' ? 'cần làm lại' : 'chưa làm'}" aria-current="${index === currentIndex ? 'step' : 'false'}">${index + 1}</button>`).join('')}</div><div class="quiz-history-summary"><span><strong>${correctCount}</strong> đúng</span><span><strong>${wrongCount}</strong> cần làm lại</span><span>${activeQuiz.questions.length - correctCount - wrongCount} chưa làm</span></div></aside>`;
+    return `<aside class="quiz-history-panel" aria-label="Lịch sử câu hỏi"><div class="quiz-history-heading"><div><div class="card-kicker">TIẾN ĐỘ CÂU HỎI</div><h4>Lịch sử của bạn</h4></div><span>${activeQuiz.questions.length}</span></div><p class="quiz-history-hint">Tiến độ tự lưu trên trình duyệt này. Chạm số để mở câu.</p><div class="quiz-history-legend"><span><i class="wrong"></i>Cần làm lại</span><span><i class="correct"></i>Đã đúng</span><span><i class="unanswered"></i>Chưa làm</span></div><div class="quiz-history-grid" aria-label="Danh sách tất cả ${activeQuiz.questions.length} câu">${statuses.map((status, index) => `<button class="quiz-history-number ${status}${index === currentIndex ? ' current' : ''}" type="button" data-nav-question="${index}" aria-label="Câu ${index + 1}: ${status === 'correct' ? 'đã trả lời đúng' : status === 'wrong' ? 'cần làm lại' : 'chưa làm'}" aria-current="${index === currentIndex ? 'step' : 'false'}">${index + 1}</button>`).join('')}</div><div class="quiz-history-summary"><span><strong>${correctCount}</strong> đúng</span><span><strong>${wrongCount}</strong> cần làm lại</span><span>${activeQuiz.questions.length - correctCount - wrongCount} chưa làm</span></div></aside>`;
   }
   function goToQuestion(index) {
     if (!activeQuiz || index < 0 || index >= activeQuiz.questions.length) return;
     if (questionStatus(index) === 'wrong') { retrying[index] = true; selected[index] = -1; revealed[index] = null; }
     currentIndex = index;
+    saveProgress();
     renderQuestion();
     node('quiz-play').querySelector(`[data-nav-question="${index}"]`)?.scrollIntoView({ block: 'nearest' });
   }
@@ -232,6 +262,7 @@
     retrying[currentIndex] = true;
     selected[currentIndex] = -1;
     revealed[currentIndex] = null;
+    saveProgress();
     renderQuestion();
   }
   function renderQuestion() {
@@ -251,12 +282,12 @@
     const nextLabel = currentIndex + 1 === activeQuiz.questions.length ? (remainingCount ? `Còn ${remainingCount} câu chưa làm` : 'Xem kết quả') : 'Câu tiếp theo';
     const nextDisabled = currentIndex + 1 === activeQuiz.questions.length && remainingCount > 0;
     node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">Chạm số câu bên phải để làm lại, xem lại hoặc chuyển nhanh</div></div><button class="text-button" id="quiz-close-play" type="button">Thoát</button></div><div class="quiz-play-layout"><section class="quiz-play-main"><div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div><div class="quiz-progress-label"><span>Câu ${currentIndex + 1} / ${activeQuiz.questions.length} · Đã làm ${answeredCount}</span><span>Đúng ${totalCorrect} · Cần làm lại ${wrongCount}</span></div><div class="quiz-question-prompt">${escapeHTML(q.prompt)}</div><div class="quiz-answer-list">${q.options.map((o, oi) => `<button class="quiz-answer-button${isAnswered && correctIndex === oi ? ' correct' : ''}${isAnswered && selected[currentIndex] === oi && !isCorrect ? ' incorrect' : ''}" data-answer="${oi}" type="button" ${isAnswered ? 'disabled' : ''}><span class="quiz-answer-letter">${letters[oi]}</span><span>${escapeHTML(o)}</span></button>`).join('')}</div><div class="quiz-answer-feedback${isAnswered ? (isCorrect ? ' good' : ' bad') : ''}">${escapeHTML(questionLabel)}</div><div class="quiz-next-row"><button id="quiz-previous" class="secondary-button" type="button" ${currentIndex === 0 ? 'disabled' : ''}>← Câu trước</button><button id="quiz-retry-question" class="secondary-button" type="button" ${isAnswered ? '' : 'disabled'}>${isAnswered ? 'Làm lại câu này' : 'Hãy chọn đáp án'}</button><button id="quiz-next" class="primary-button" type="button" ${nextDisabled ? 'disabled' : ''}>${nextLabel} <span>→</span></button></div></section>${renderQuestionHistory()}</div>`;
-    node('quiz-close-play').onclick = () => { activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
+    node('quiz-close-play').onclick = () => { clearProgress(activeQuiz.id, false); activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
     node('quiz-play').querySelectorAll('[data-answer]').forEach(button => button.onclick = () => chooseAnswer(Number(button.dataset.answer)));
     node('quiz-play').querySelectorAll('[data-nav-question]').forEach(button => button.onclick = () => goToQuestion(Number(button.dataset.navQuestion)));
     node('quiz-previous').onclick = () => goToQuestion(currentIndex - 1);
     node('quiz-retry-question').onclick = retryCurrentQuestion;
-    node('quiz-next').onclick = () => { if (currentIndex + 1 === activeQuiz.questions.length) currentIndex = activeQuiz.questions.length; else currentIndex++; renderQuestion(); };
+    node('quiz-next').onclick = () => { if (currentIndex + 1 === activeQuiz.questions.length) currentIndex = activeQuiz.questions.length; else currentIndex++; saveProgress(); renderQuestion(); };
   }
   async function chooseAnswer(index) {
     if (selected[currentIndex] >= 0) return;
@@ -274,16 +305,18 @@
     revealed[questionIndex] = data.correct_index;
     questionOutcomes[questionIndex] = index === data.correct_index;
     retrying[questionIndex] = false;
+    saveProgress();
     renderQuestion();
   }
   async function renderResult() {
+    clearProgress(activeQuiz.id);
     const { data, error } = await client.rpc('quiz_submit_attempt', { p_quiz_id: activeQuiz.id, p_answers: selected });
     const correct = data?.score ?? totalCorrect, total = data?.total ?? activeQuiz.questions.length;
     const pct = total ? Math.round(correct / total * 100) : 0;
     const message = pct === 100 ? 'Bạn đã nắm rất chắc nội dung này.' : pct >= 70 ? 'Rất khá! Ôn lại vài câu chưa đúng nhé.' : 'Bạn có thể làm lại để ghi nhớ tốt hơn.';
     const review = activeQuiz.questions.map((q, i) => { const right = data?.correct_answers?.[i] ?? revealed[i]; return `<div class="quiz-review-item"><strong>${i + 1}. ${escapeHTML(q.prompt)}</strong>${selected[i] >= 0 ? `Bạn chọn: ${letters[selected[i]]}. ${escapeHTML(q.options[selected[i]])}` : 'Bạn chưa chọn đáp án'}${right >= 0 ? `<br>Đáp án đúng: ${letters[right]}. ${escapeHTML(q.options[right])}` : ''}</div>`; }).join('');
     node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">${error ? 'Kết quả trong lượt học này' : 'Đã lưu kết quả lượt học'}</div></div><button class="text-button" id="quiz-close-result" type="button">Đóng</button></div><div class="quiz-result"><div class="quiz-result-mark">${pct >= 70 ? '✓' : '↻'}</div><h3>Hoàn thành!</h3><div class="quiz-result-score">${correct} / ${total}</div><div class="quiz-result-copy">${pct}% câu đúng · ${message}</div><button id="quiz-retry" class="primary-button" type="button">Học lại bộ này <span>↻</span></button></div><div class="quiz-review">${review}</div>`;
-    node('quiz-close-result').onclick = () => { activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
+    node('quiz-close-result').onclick = () => { clearProgress(activeQuiz.id); activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
     node('quiz-retry').onclick = () => startQuiz(activeQuiz);
   }
 
@@ -296,6 +329,13 @@
     client.auth.onAuthStateChange((_event, session) => { user = session?.user || null; if (user) loadLibrary(); else renderAuthGate(); });
     const quizId = new URLSearchParams(window.location.search).get('quiz');
     if (quizId) openById(quizId);
+    else {
+      try {
+        const savedId = localStorage.getItem(activeProgressKey);
+        const saved = savedId && JSON.parse(localStorage.getItem(progressKey(savedId)) || 'null');
+        if (saved?.quiz?.id === savedId) startQuiz(saved.quiz);
+      } catch (error) { console.warn('Không khôi phục được quiz đang học.', error); }
+    }
   }
 
   node('quiz-file').addEventListener('change', async e => {

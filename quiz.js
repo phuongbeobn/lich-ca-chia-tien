@@ -282,6 +282,7 @@
   function renderQuestion() {
     if (!activeQuiz) return;
     if (currentIndex >= activeQuiz.questions.length) { renderResult(); return; }
+    const previousHistoryScroll = node('quiz-play').querySelector('.quiz-history-grid')?.scrollTop ?? null;
     const q = activeQuiz.questions[currentIndex];
     const statuses = activeQuiz.questions.map((_item, index) => questionStatus(index));
     const answeredCount = statuses.filter((status, index) => status !== 'unanswered' && !retrying[index]).length;
@@ -296,6 +297,7 @@
     const nextLabel = currentIndex + 1 === activeQuiz.questions.length ? (remainingCount ? `Còn ${remainingCount} câu chưa làm` : 'Xem kết quả') : 'Câu tiếp theo';
     const nextDisabled = currentIndex + 1 === activeQuiz.questions.length && remainingCount > 0;
     node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">Chạm số câu bên phải để làm lại, xem lại hoặc chuyển nhanh</div></div><div class="quiz-play-actions"><button class="quiz-restart-trigger" id="quiz-restart" type="button">↻ &nbsp; Làm lại từ đầu</button><button class="text-button" id="quiz-close-play" type="button">Thoát</button></div></div><div class="quiz-play-layout"><section class="quiz-play-main"><div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div><div class="quiz-progress-label"><span>Câu ${currentIndex + 1} / ${activeQuiz.questions.length} · Đã làm ${answeredCount}</span><span>Đúng ${totalCorrect} · Cần làm lại ${wrongCount}</span></div><div class="quiz-question-prompt">${escapeHTML(q.prompt)}</div><div class="quiz-answer-list">${q.options.map((o, oi) => `<button class="quiz-answer-button${isAnswered && correctIndex === oi ? ' correct' : ''}${isAnswered && selected[currentIndex] === oi && !isCorrect ? ' incorrect' : ''}" data-answer="${oi}" type="button" ${isAnswered ? 'disabled' : ''}><span class="quiz-answer-letter">${letters[oi]}</span><span>${escapeHTML(o)}</span></button>`).join('')}</div><div class="quiz-answer-feedback${isAnswered ? (isCorrect ? ' good' : ' bad') : ''}">${escapeHTML(questionLabel)}</div><div class="quiz-next-row"><button id="quiz-previous" class="secondary-button" type="button" ${currentIndex === 0 ? 'disabled' : ''}>← Câu trước</button><button id="quiz-retry-question" class="secondary-button" type="button" ${isAnswered ? '' : 'disabled'}>${isAnswered ? 'Làm lại câu này' : 'Hãy chọn đáp án'}</button><button id="quiz-next" class="primary-button" type="button" ${nextDisabled ? 'disabled' : ''}>${nextLabel} <span>→</span></button></div></section>${renderQuestionHistory()}</div>`;
+    if (previousHistoryScroll !== null) node('quiz-play').querySelector('.quiz-history-grid').scrollTop = previousHistoryScroll;
     const restartDialog = document.createElement("dialog");
     restartDialog.id = "quiz-restart-dialog";
     restartDialog.className = "quiz-restart-dialog";

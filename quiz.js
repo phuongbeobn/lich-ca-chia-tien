@@ -253,6 +253,7 @@
     node('quiz-play').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function questionStatus(index) {
+    if (retrying[index]) return 'unanswered';
     if (questionOutcomes[index] === true) return 'correct';
     if (questionOutcomes[index] === false) return 'wrong';
     return 'unanswered';

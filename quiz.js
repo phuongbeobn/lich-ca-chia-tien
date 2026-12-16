@@ -5,10 +5,18 @@
   const letters = 'ABCDEFGH';
   const progressKey = id => `quiz-progress:${id}`;
   const activeProgressKey = 'quiz-progress:active';
-  let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, selected = [], revealed = [], questionOutcomes = [], retrying = [], currentIndex = 0, totalCorrect = 0, progressStorageMode = 'local', quizCompleted = false;
+  let client = null, user = null, draft = [], parsedTitle = '', activeQuiz = null, sourceQuiz = null, selected = [], revealed = [], questionOutcomes = [], retrying = [], currentIndex = 0, totalCorrect = 0, progressStorageMode = 'local', quizCompleted = false;
   const notice = (text, error = false) => { const el = node('quiz-notice'); el.textContent = text; el.className = `quiz-notice show${error ? ' error' : ''}`; };
   const hideNotice = () => { node('quiz-notice').className = 'quiz-notice'; };
-  const safeQuiz = (quiz) => ({ id: quiz.id, title: quiz.title, questions: quiz.questions || [] });
+  const safeQuiz = (quiz) => ({
+    id: quiz.id, title: quiz.title, questions: quiz.questions || [],
+    ...(quiz.randomSet ? { randomSet: true, sourceQuestionCount: Number(quiz.sourceQuestionCount) || quiz.questions?.length || 0, shuffleOptions: quiz.shuffleOptions === true } : {})
+  });
+  function shuffled(items) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; }
+    return copy;
+  }
 
   function saveProgress() {
     if (!activeQuiz || quizCompleted) return false;
@@ -234,18 +242,27 @@
     if (error || !data) { notice('Không tìm thấy mã PIN này. Kiểm tra đủ 6 chữ số hoặc hỏi người tạo bộ quiz.', true); return; }
     startQuiz(data);
   }
-  function startQuiz(data) {
-    activeQuiz = safeQuiz(data); quizCompleted = false; currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); questionOutcomes = Array(activeQuiz.questions.length).fill(null); retrying = Array(activeQuiz.questions.length).fill(false); totalCorrect = 0;
-    try {
-      const saved = JSON.parse(readStoredItem(progressKey(activeQuiz.id)) || 'null');
-      if (saved?.quiz?.id === activeQuiz.id && saved.selected?.length === activeQuiz.questions.length) {
-        currentIndex = Math.max(0, Math.min(Number(saved.currentIndex) || 0, activeQuiz.questions.length - 1));
-        selected = saved.selected.map((answer, i) => Number.isInteger(answer) && answer >= -1 && answer < activeQuiz.questions[i].options.length ? answer : -1);
-        revealed = Array.from({ length: activeQuiz.questions.length }, (_v, i) => Number.isInteger(saved.revealed?.[i]) ? saved.revealed[i] : null);
-        questionOutcomes = Array.from({ length: activeQuiz.questions.length }, (_v, i) => typeof saved.questionOutcomes?.[i] === 'boolean' ? saved.questionOutcomes[i] : null);
-        retrying = Array.from({ length: activeQuiz.questions.length }, (_v, i) => saved.retrying?.[i] === true);
-      }
-    } catch (error) { console.warn('Không khôi phục được tiến độ quiz đã lưu.', error); }
+  function startQuiz(data, { restore = true } = {}) {
+    const incomingQuiz = safeQuiz(data);
+    if (!incomingQuiz.randomSet) sourceQuiz = incomingQuiz;
+    let quizToStart = incomingQuiz, saved = null;
+    if (restore) {
+      try {
+        saved = JSON.parse(readStoredItem(progressKey(incomingQuiz.id)) || 'null');
+        if (saved?.quiz?.id === incomingQuiz.id && saved.selected?.length === saved.quiz.questions?.length) {
+          if (incomingQuiz.randomSet || saved.quiz.randomSet) quizToStart = safeQuiz(saved.quiz);
+          else if (saved.selected.length === incomingQuiz.questions.length) quizToStart = incomingQuiz;
+        }
+      } catch (error) { console.warn('Không khôi phục được tiến độ quiz đã lưu.', error); }
+    }
+    activeQuiz = quizToStart; quizCompleted = false; currentIndex = 0; selected = Array(activeQuiz.questions.length).fill(-1); revealed = Array(activeQuiz.questions.length).fill(null); questionOutcomes = Array(activeQuiz.questions.length).fill(null); retrying = Array(activeQuiz.questions.length).fill(false); totalCorrect = 0;
+    if (restore && saved?.quiz?.id === activeQuiz.id && saved.selected?.length === activeQuiz.questions.length) {
+      currentIndex = Math.max(0, Math.min(Number(saved.currentIndex) || 0, activeQuiz.questions.length - 1));
+      selected = saved.selected.map((answer, i) => Number.isInteger(answer) && answer >= -1 && answer < activeQuiz.questions[i].options.length ? answer : -1);
+      revealed = Array.from({ length: activeQuiz.questions.length }, (_v, i) => Number.isInteger(saved.revealed?.[i]) ? saved.revealed[i] : null);
+      questionOutcomes = Array.from({ length: activeQuiz.questions.length }, (_v, i) => typeof saved.questionOutcomes?.[i] === 'boolean' ? saved.questionOutcomes[i] : null);
+      retrying = Array.from({ length: activeQuiz.questions.length }, (_v, i) => saved.retrying?.[i] === true);
+    }
     node('quiz-workspace').classList.add('is-hidden'); node('quiz-play').classList.remove('is-hidden');
     saveProgress();
     renderQuestion();
@@ -297,7 +314,9 @@
     const questionLabel = isCorrect ? 'Câu trả lời trước của bạn đã đúng.' : isAnswered && correctIndex >= 0 ? `Chưa đúng. Đáp án là ${letters[correctIndex]}.` : isAnswered ? 'Đã ghi nhận lựa chọn.' : '';
     const nextLabel = currentIndex + 1 === activeQuiz.questions.length ? (remainingCount ? `Còn ${remainingCount} câu chưa làm` : 'Xem kết quả') : 'Câu tiếp theo';
     const nextDisabled = currentIndex + 1 === activeQuiz.questions.length && remainingCount > 0;
-    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">Chạm số câu bên phải để làm lại, xem lại hoặc chuyển nhanh</div></div><div class="quiz-play-actions"><button class="quiz-restart-trigger" id="quiz-restart" type="button">↻ &nbsp; Làm lại từ đầu</button><button class="text-button" id="quiz-close-play" type="button">Thoát</button></div></div><div class="quiz-play-layout"><section class="quiz-play-main"><div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div><div class="quiz-progress-label"><span>Câu ${currentIndex + 1} / ${activeQuiz.questions.length} · Đã làm ${answeredCount}</span><span>Đúng ${totalCorrect} · Cần làm lại ${wrongCount}</span></div><div class="quiz-question-prompt">${escapeHTML(q.prompt)}</div><div class="quiz-answer-list">${q.options.map((o, oi) => `<button class="quiz-answer-button${isAnswered && correctIndex === oi ? ' correct' : ''}${isAnswered && selected[currentIndex] === oi && !isCorrect ? ' incorrect' : ''}" data-answer="${oi}" type="button" ${isAnswered ? 'disabled' : ''}><span class="quiz-answer-letter">${letters[oi]}</span><span>${escapeHTML(o)}</span></button>`).join('')}</div><div class="quiz-answer-feedback${isAnswered ? (isCorrect ? ' good' : ' bad') : ''}">${escapeHTML(questionLabel)}</div><div class="quiz-next-row"><button id="quiz-previous" class="secondary-button" type="button" ${currentIndex === 0 ? 'disabled' : ''}>← Câu trước</button><button id="quiz-retry-question" class="secondary-button" type="button" ${isAnswered ? '' : 'disabled'}>${isAnswered ? 'Làm lại câu này' : 'Hãy chọn đáp án'}</button><button id="quiz-next" class="primary-button" type="button" ${nextDisabled ? 'disabled' : ''}>${nextLabel} <span>→</span></button></div></section>${renderQuestionHistory()}</div>`;
+    const randomButtonText = activeQuiz.randomSet ? `Cả bộ ${sourceQuiz?.questions.length || activeQuiz.sourceQuestionCount} câu` : 'Câu hỏi ngẫu nhiên';
+    const playSubtitle = activeQuiz.randomSet ? `Lượt ngẫu nhiên · ${activeQuiz.questions.length}/${activeQuiz.sourceQuestionCount} câu${activeQuiz.shuffleOptions ? ' · đã xáo đáp án' : ''}` : 'Chạm số câu bên phải để làm lại, xem lại hoặc chuyển nhanh';
+    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">${escapeHTML(playSubtitle)}</div></div><div class="quiz-play-actions"><button class="quiz-random-trigger" id="quiz-random" type="button">⤨ &nbsp; ${randomButtonText}</button><button class="quiz-restart-trigger" id="quiz-restart" type="button">↻ &nbsp; Làm lại từ đầu</button><button class="text-button" id="quiz-close-play" type="button">Thoát</button></div></div><div class="quiz-play-layout"><section class="quiz-play-main"><div class="quiz-progress"><div class="quiz-progress-fill" style="width:${pct}%"></div></div><div class="quiz-progress-label"><span>Câu ${currentIndex + 1} / ${activeQuiz.questions.length} · Đã làm ${answeredCount}</span><span>Đúng ${totalCorrect} · Cần làm lại ${wrongCount}</span></div><div class="quiz-question-prompt">${escapeHTML(q.prompt)}</div><div class="quiz-answer-list">${q.options.map((o, oi) => `<button class="quiz-answer-button${isAnswered && correctIndex === oi ? ' correct' : ''}${isAnswered && selected[currentIndex] === oi && !isCorrect ? ' incorrect' : ''}" data-answer="${oi}" type="button" ${isAnswered ? 'disabled' : ''}><span class="quiz-answer-letter">${letters[oi]}</span><span>${escapeHTML(o)}</span></button>`).join('')}</div><div class="quiz-answer-feedback${isAnswered ? (isCorrect ? ' good' : ' bad') : ''}">${escapeHTML(questionLabel)}</div><div class="quiz-next-row"><button id="quiz-previous" class="secondary-button" type="button" ${currentIndex === 0 ? 'disabled' : ''}>← Câu trước</button><button id="quiz-retry-question" class="secondary-button" type="button" ${isAnswered ? '' : 'disabled'}>${isAnswered ? 'Làm lại câu này' : 'Hãy chọn đáp án'}</button><button id="quiz-next" class="primary-button" type="button" ${nextDisabled ? 'disabled' : ''}>${nextLabel} <span>→</span></button></div></section>${renderQuestionHistory()}</div>`;
     if (previousHistoryScroll !== null) node('quiz-play').querySelector('.quiz-history-grid').scrollTop = previousHistoryScroll;
     const restartDialog = document.createElement("dialog");
     restartDialog.id = "quiz-restart-dialog";
@@ -313,6 +332,36 @@
       questionOutcomes = Array(activeQuiz.questions.length).fill(null); retrying = Array(activeQuiz.questions.length).fill(false); totalCorrect = 0; quizCompleted = false;
       saveProgress(); renderQuestion(); node("quiz-play").scrollIntoView({ behavior: "smooth", block: "start" });
     };
+    const randomDialog = document.createElement("dialog");
+    randomDialog.id = "quiz-random-dialog";
+    randomDialog.className = "quiz-restart-dialog quiz-random-dialog";
+    randomDialog.setAttribute("aria-labelledby", "quiz-random-title");
+    const poolSize = sourceQuiz?.questions.length || activeQuiz.questions.length;
+    randomDialog.innerHTML = `<form method="dialog" class="quiz-restart-card quiz-random-card"><div class="quiz-restart-mark">⤨</div><h3 id="quiz-random-title">Tạo lượt câu hỏi ngẫu nhiên</h3><p>Chọn số câu từ ngân hàng ${poolSize} câu. Câu hỏi sẽ được trộn thứ tự.</p><label class="quiz-random-label" for="quiz-random-count">SỐ CÂU HỎI</label><input id="quiz-random-count" class="quiz-random-count" type="number" inputmode="numeric" min="1" max="${poolSize}" step="1" value="${Math.min(50, poolSize)}" required><label class="quiz-random-check"><input id="quiz-random-shuffle" type="checkbox" ${activeQuiz.randomSet && activeQuiz.shuffleOptions ? 'checked' : ''}><span>Xáo trộn thứ tự đáp án</span></label><p id="quiz-random-error" class="quiz-random-error" role="alert"></p><div class="quiz-restart-actions"><button class="secondary-button" type="submit">Hủy</button><button class="primary-button" id="quiz-random-start" type="button">Tạo đề ngẫu nhiên</button></div></form>`;
+    node("quiz-play").append(randomDialog);
+    node("quiz-random").onclick = () => {
+      if (activeQuiz.randomSet && sourceQuiz) {
+        const id = activeQuiz.id; clearProgress(id); startQuiz(sourceQuiz, { restore: false });
+      } else randomDialog.showModal();
+    };
+    node("quiz-random-start").onclick = () => {
+      const count = Number(node("quiz-random-count").value), sourceQuestions = sourceQuiz?.questions || [];
+      if (!Number.isInteger(count) || count < 1 || count > sourceQuestions.length) {
+        node("quiz-random-error").textContent = `Nhập số nguyên từ 1 đến ${sourceQuestions.length}.`;
+        return;
+      }
+      const shuffleOptions = node("quiz-random-shuffle").checked;
+      const sourceIndexes = shuffled(sourceQuestions.map((_question, index) => index)).slice(0, count);
+      const sampledQuestions = sourceIndexes.map(sourceIndex => {
+        const question = sourceQuestions[sourceIndex];
+        const optionOrder = question.options.map((_option, index) => index);
+        if (shuffleOptions) shuffled(optionOrder).forEach((value, index) => { optionOrder[index] = value; });
+        return { prompt: question.prompt, options: optionOrder.map(index => question.options[index]), sourceIndex, optionOrder };
+      });
+      activeQuiz = { ...safeQuiz(sourceQuiz), questions: sampledQuestions, randomSet: true, sourceQuestionCount: sourceQuestions.length, shuffleOptions };
+      currentIndex = 0; selected = Array(count).fill(-1); revealed = Array(count).fill(null); questionOutcomes = Array(count).fill(null); retrying = Array(count).fill(false); totalCorrect = 0; quizCompleted = false;
+      randomDialog.close(); clearProgress(activeQuiz.id); saveProgress(); renderQuestion(); node("quiz-play").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     node('quiz-close-play').onclick = () => { clearProgress(activeQuiz.id, false); activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
     node('quiz-play').querySelectorAll('[data-answer]').forEach(button => button.onclick = () => chooseAnswer(Number(button.dataset.answer)));
     node('quiz-play').querySelectorAll('[data-nav-question]').forEach(button => button.onclick = () => goToQuestion(Number(button.dataset.navQuestion)));
@@ -323,8 +372,11 @@
   async function chooseAnswer(index) {
     if (selected[currentIndex] >= 0) return;
     const questionIndex = currentIndex, quizId = activeQuiz.id;
+    const question = activeQuiz.questions[questionIndex];
+    const sourceQuestionIndex = Number.isInteger(question.sourceIndex) ? question.sourceIndex : questionIndex;
+    const sourceAnswerIndex = Array.isArray(question.optionOrder) ? question.optionOrder[index] : index;
     selected[questionIndex] = index;
-    const { data, error } = await client.rpc('quiz_check_answer', { p_quiz_id: quizId, p_question_index: questionIndex, p_answer_index: index });
+    const { data, error } = await client.rpc('quiz_check_answer', { p_quiz_id: quizId, p_question_index: sourceQuestionIndex, p_answer_index: sourceAnswerIndex });
     if (error || !data || typeof data.correct_index !== 'number') {
       selected[questionIndex] = -1;
       if (currentIndex === questionIndex) {
@@ -333,8 +385,9 @@
       }
       return;
     }
-    revealed[questionIndex] = data.correct_index;
-    questionOutcomes[questionIndex] = index === data.correct_index;
+    const displayedCorrectIndex = Array.isArray(question.optionOrder) ? question.optionOrder.indexOf(data.correct_index) : data.correct_index;
+    revealed[questionIndex] = displayedCorrectIndex;
+    questionOutcomes[questionIndex] = index === displayedCorrectIndex;
     retrying[questionIndex] = false;
     saveProgress();
     renderQuestion();
@@ -342,14 +395,17 @@
   async function renderResult() {
     quizCompleted = true;
     clearProgress(activeQuiz.id);
-    const { data, error } = await client.rpc('quiz_submit_attempt', { p_quiz_id: activeQuiz.id, p_answers: selected });
-    const correct = data?.score ?? totalCorrect, total = data?.total ?? activeQuiz.questions.length;
+    let data = null, error = null;
+    if (!activeQuiz.randomSet) ({ data, error } = await client.rpc('quiz_submit_attempt', { p_quiz_id: activeQuiz.id, p_answers: selected }));
+    const correct = activeQuiz.randomSet ? totalCorrect : data?.score ?? totalCorrect;
+    const total = activeQuiz.questions.length;
     const pct = total ? Math.round(correct / total * 100) : 0;
     const message = pct === 100 ? 'Bạn đã nắm rất chắc nội dung này.' : pct >= 70 ? 'Rất khá! Ôn lại vài câu chưa đúng nhé.' : 'Bạn có thể làm lại để ghi nhớ tốt hơn.';
     const review = activeQuiz.questions.map((q, i) => { const right = data?.correct_answers?.[i] ?? revealed[i]; return `<div class="quiz-review-item"><strong>${i + 1}. ${escapeHTML(q.prompt)}</strong>${selected[i] >= 0 ? `Bạn chọn: ${letters[selected[i]]}. ${escapeHTML(q.options[selected[i]])}` : 'Bạn chưa chọn đáp án'}${right >= 0 ? `<br>Đáp án đúng: ${letters[right]}. ${escapeHTML(q.options[right])}` : ''}</div>`; }).join('');
-    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">${error ? 'Kết quả trong lượt học này' : 'Đã lưu kết quả lượt học'}</div></div><button class="text-button" id="quiz-close-result" type="button">Đóng</button></div><div class="quiz-result"><div class="quiz-result-mark">${pct >= 70 ? '✓' : '↻'}</div><h3>Hoàn thành!</h3><div class="quiz-result-score">${correct} / ${total}</div><div class="quiz-result-copy">${pct}% câu đúng · ${message}</div><button id="quiz-retry" class="primary-button" type="button">Học lại bộ này <span>↻</span></button></div><div class="quiz-review">${review}</div>`;
+    const resultSubtitle = activeQuiz.randomSet ? 'Kết quả lượt ngẫu nhiên' : error ? 'Kết quả trong lượt học này' : 'Đã lưu kết quả lượt học';
+    node('quiz-play').innerHTML = `<div class="quiz-play-head"><div><h3 class="quiz-play-title">${escapeHTML(activeQuiz.title)}</h3><div class="quiz-play-subtitle">${resultSubtitle}</div></div><button class="text-button" id="quiz-close-result" type="button">Đóng</button></div><div class="quiz-result"><div class="quiz-result-mark">${pct >= 70 ? '✓' : '↻'}</div><h3>Hoàn thành!</h3><div class="quiz-result-score">${correct} / ${total}</div><div class="quiz-result-copy">${pct}% câu đúng · ${message}</div><button id="quiz-retry" class="primary-button" type="button">Học lại bộ này <span>↻</span></button></div><div class="quiz-review">${review}</div>`;
     node('quiz-close-result').onclick = () => { clearProgress(activeQuiz.id); activeQuiz = null; node('quiz-play').classList.add('is-hidden'); node('quiz-workspace').classList.remove('is-hidden'); };
-    node('quiz-retry').onclick = () => startQuiz(activeQuiz);
+    node('quiz-retry').onclick = () => startQuiz(activeQuiz, { restore: false });
   }
 
   async function init() {
@@ -365,7 +421,10 @@
       try {
         const savedId = readStoredItem(activeProgressKey);
         const saved = savedId && JSON.parse(readStoredItem(progressKey(savedId)) || 'null');
-        if (saved?.quiz?.id === savedId) startQuiz(saved.quiz);
+        if (saved?.quiz?.id === savedId) {
+          if (saved.quiz.randomSet) openById(savedId);
+          else startQuiz(saved.quiz);
+        }
       } catch (error) { console.warn('Không khôi phục được quiz đang học.', error); }
     }
   }

@@ -100,6 +100,27 @@
 
   function parseDocxHtml(html) {
     const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const listQuestions = [...parsed.body.querySelectorAll('li')].flatMap(item => {
+      const answerList = [...item.children].find(child => child.matches('ol,ul'));
+      if (!answerList) return [];
+      const answerItems = [...answerList.children].filter(child => child.matches('li'));
+      if (answerItems.length < 2 || answerItems.some(answer => [...answer.children].some(child => child.matches('ol,ul')))) return [];
+      const promptNode = item.cloneNode(true);
+      [...promptNode.children].filter(child => child.matches('ol,ul')).forEach(child => child.remove());
+      const prompt = promptNode.textContent.replace(/\u00a0/g, ' ').trim();
+      if (!prompt) return [];
+      const options = answerItems.map(answer => {
+        const text = answer.textContent.replace(/\u00a0/g, ' ').trim();
+        const walker = parsed.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        while (walker.nextNode()) if (walker.currentNode.textContent.trim()) textNodes.push(walker.currentNode);
+        return { text, bold: textNodes.length > 0 && textNodes.every(node => node.parentElement?.closest('strong,b')) };
+      }).filter(option => option.text);
+      const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
+      return options.length >= 2 ? [{ prompt, options: options.map(option => option.text).slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 }] : [];
+    });
+    if (listQuestions.length) return listQuestions;
+
     const paragraphs = [...parsed.body.querySelectorAll('p')].map(p => {
       const text = p.textContent.replace(/\u00a0/g, ' ').trim();
       const walker = parsed.createTreeWalker(p, NodeFilter.SHOW_TEXT);
@@ -115,7 +136,6 @@
       else block.push(paragraph);
     }
     if (block.length) blocks.push(block);
-    console.info('DOCX import structure ' + JSON.stringify({ html: html.slice(0, 5000), paragraphCount: paragraphs.length, blocks: blocks.map(items => items.length).slice(0, 20), sample: paragraphs.slice(0, 12) }));
 
     const questions = [];
     const finish = (prompt, options) => {

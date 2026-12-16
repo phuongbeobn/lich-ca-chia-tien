@@ -115,7 +115,7 @@
       else block.push(paragraph);
     }
     if (block.length) blocks.push(block);
-    console.info('DOCX import structure', { html: html.slice(0, 5000), paragraphCount: paragraphs.length, blocks: blocks.map(items => items.length).slice(0, 20), sample: paragraphs.slice(0, 12) });
+    console.info('DOCX import structure ' + JSON.stringify({ html: html.slice(0, 5000), paragraphCount: paragraphs.length, blocks: blocks.map(items => items.length).slice(0, 20), sample: paragraphs.slice(0, 12) }));
 
     const questions = [];
     const finish = (prompt, options) => {

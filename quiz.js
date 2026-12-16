@@ -119,10 +119,11 @@
       const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
       return options.length >= 2 ? [{ prompt, options: options.map(option => option.text).slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 }] : [];
     });
-    console.info('DOCX list parse ' + JSON.stringify({ listCount: parsed.body.querySelectorAll('li').length, listQuestions: listQuestions.length, html: html.slice(0, 6500) }));
-    if (listQuestions.length) return listQuestions;
+    if (listQuestions.length > 20) return listQuestions;
 
-    const paragraphs = [...parsed.body.querySelectorAll('p')].map(p => {
+    const paragraphs = [...parsed.body.querySelectorAll('p,li')].filter(item =>
+      item.matches('li') ? ![...item.children].some(child => child.matches('ol,ul')) : !item.closest('li')
+    ).map(p => {
       const text = p.textContent.replace(/\u00a0/g, ' ').trim();
       const walker = parsed.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       const textNodes = [];
@@ -145,12 +146,14 @@
       const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
       questions.push({ prompt: prompt.trim(), options: answers.slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 });
     };
-    const looksLikePrompt = text => /[?:]\s*$/.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text);
-    for (const sourceBlock of blocks) {
+    const looksLikePrompt = text => /[?:]\s*$/.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text) || /^(?:hãy\s+cho\s+biết|hãy\s+tính|hãy\s+nêu|mạch\b|fm\s+là\b|muốn\b|một\s+(?:mạch|máy|sợi|anten|đài)\b|các\s+(?:anten|mạch|thiết bị|hệ thống)|trong\s+lĩnh\s+vực|thông\s+tin\b|loại\s+sóng|hiệu\s+ứng|độ\s+|dải\s+tần|trở\s+kháng|anten\b|cho\s+1\s+anten|biết\s+điện\s+áp|nguyên\s+lý|hạn\s+chế|theo\s+icao)/i.test(text);
+    const flatParagraphs = blocks.length ? blocks.flat() : paragraphs;
+    {
+      const sourceBlock = flatParagraphs.filter(item => !(item.bold && /:\s*$/.test(item.text)));
       let prompt = '', options = [];
       for (const item of sourceBlock) {
-        if (!prompt) { prompt = item.text; continue; }
-        if (!item.bold && options.length >= 2 && looksLikePrompt(item.text)) {
+        if (!prompt) { if (!item.bold && looksLikePrompt(item.text)) prompt = item.text; continue; }
+        if (!item.bold && options.length >= 2 && looksLikePrompt(item.text) && (options.length >= 4 || /[?:]\s*$/.test(item.text))) {
           finish(prompt, options); prompt = item.text; options = []; continue;
         }
         options.push(item);

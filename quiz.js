@@ -119,6 +119,7 @@
       const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
       return options.length >= 2 ? [{ prompt, options: options.map(option => option.text).slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 }] : [];
     });
+    console.info('DOCX list parse ' + JSON.stringify({ listCount: parsed.body.querySelectorAll('li').length, listQuestions: listQuestions.length, html: html.slice(0, 6500) }));
     if (listQuestions.length) return listQuestions;
 
     const paragraphs = [...parsed.body.querySelectorAll('p')].map(p => {

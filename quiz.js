@@ -302,9 +302,32 @@
     const { data, error } = await client.from('quizzes').select('id,title,pin,question_data,created_at').eq('owner_id', user.id).order('created_at', { ascending: false });
     if (error) { box.innerHTML = `<div class="quiz-empty">Chưa tải được danh sách quiz. Hãy chạy supabase/quiz.sql nếu đây là lần cài đầu.</div>`; return; }
     if (!data?.length) { box.innerHTML = '<div class="quiz-empty">Chưa có bộ quiz nào. Tải file Word hoặc PDF để tạo bộ đầu tiên.</div>'; return; }
-    box.innerHTML = data.map(q => `<div class="quiz-library-item"><div><div class="quiz-library-title">${escapeHTML(q.title)}</div><div class="quiz-library-meta">${q.question_data?.length || 0} câu · PIN ${escapeHTML(q.pin)}</div></div><div class="quiz-library-actions"><button class="quiz-mini-button" data-open-quiz="${q.id}" type="button">Học</button><button class="quiz-mini-button" data-share-quiz="${q.id}" type="button">Chia sẻ</button></div></div>`).join('');
+    box.innerHTML = data.map(q => `<div class="quiz-library-item"><div><div class="quiz-library-title">${escapeHTML(q.title)}</div><div class="quiz-library-meta">${q.question_data?.length || 0} câu · PIN ${escapeHTML(q.pin)}</div></div><div class="quiz-library-actions"><button class="quiz-mini-button" data-open-quiz="${q.id}" type="button">Học</button><button class="quiz-mini-button" data-share-quiz="${q.id}" type="button">Chia sẻ</button><button class="quiz-mini-button quiz-delete-button" data-delete-quiz="${q.id}" type="button" aria-label="Xóa bộ ${escapeHTML(q.title)}">Xóa</button></div></div>`).join('');
     box.querySelectorAll('[data-open-quiz]').forEach(b => b.onclick = () => openById(b.dataset.openQuiz));
     box.querySelectorAll('[data-share-quiz]').forEach(b => b.onclick = () => showShare(data.find(q => q.id === b.dataset.shareQuiz)));
+    box.querySelectorAll('[data-delete-quiz]').forEach(b => b.onclick = () => deleteQuiz(data.find(q => q.id === b.dataset.deleteQuiz), b));
+  }
+
+  async function deleteQuiz(quiz, button) {
+    if (!quiz || !user || !client) return;
+    const confirmed = window.confirm(`Bạn có chắc muốn xóa bộ “${quiz.title}”? Bộ này sẽ không còn mở được bằng link hoặc mã PIN; lịch sử làm bài liên quan cũng bị xóa. Thao tác này không thể hoàn tác.`);
+    if (!confirmed) return;
+    button.disabled = true;
+    const { data, error } = await client.from('quizzes').delete().eq('id', quiz.id).eq('owner_id', user.id).select('id').maybeSingle();
+    if (error) {
+      button.disabled = false;
+      notice(`Không xóa được bộ quiz: ${error.message}`, true);
+      return;
+    }
+    if (!data) {
+      button.disabled = false;
+      notice('Không tìm thấy bộ quiz hoặc bạn không có quyền xóa bộ này.', true);
+      await loadLibrary();
+      return;
+    }
+    clearProgress(quiz.id);
+    await loadLibrary();
+    notice('Đã xóa bộ quiz và lịch sử làm bài liên quan.');
   }
 
   function renderAuthGate() {

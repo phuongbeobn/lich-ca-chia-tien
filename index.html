@@ -59,7 +59,7 @@
             <div class="quiz-main-column">
               <article class="card quiz-import-card"><div class="quiz-card-heading"><div><div class="card-kicker">BẮT ĐẦU TỪ TÀI LIỆU CỦA BẠN</div><h3>Tạo bộ câu hỏi</h3><p>Tải file lên, kiểm tra bản đọc trước khi lưu.</p></div><span class="quiz-card-icon">↥</span></div>
                 <label class="field-label" for="quiz-file">CHỌN FILE EXCEL, WORD HOẶC PDF</label><input id="quiz-file" class="quiz-file" type="file" accept=".xlsx,.docx,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-                <div class="quiz-file-help">Excel có cột câu hỏi, lựa chọn A–D và đáp án sẽ được nhập trực tiếp. PDF scan cần OCR và hiện chưa đọc được.</div>
+                <div class="quiz-file-help">Excel có cột câu hỏi, lựa chọn và đáp án; Word dùng dòng bôi đậm làm đáp án đúng. PDF scan cần OCR và hiện chưa đọc được.</div>
                 <label class="field-label" for="quiz-title">TÊN BỘ QUIZ</label><input id="quiz-title" class="quiz-input" maxlength="120" placeholder="Ví dụ: Ôn tập chương 1"><button id="quiz-add-question" class="secondary-button" type="button">+ Tự nhập câu hỏi</button>
                 <div id="quiz-preview" class="quiz-preview is-hidden"><div class="quiz-preview-heading"><strong id="quiz-question-count">0 câu hỏi</strong></div><div id="quiz-question-editor"></div><button id="quiz-save" class="primary-button" type="button">Lưu và tạo mã chia sẻ <span>→</span></button></div>
               </article>
@@ -79,6 +79,6 @@
   <script src="supabase-config.js?v=1"></script>
   <script src="app.js?v=23"></script>
   <script src="reminders.js?v=3"></script>
-  <script src="quiz.js?v=11"></script>
+  <script src="quiz.js?v=12"></script>
 </body>
 </html>

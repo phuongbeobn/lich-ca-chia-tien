@@ -98,6 +98,46 @@
     return questions.filter(q => q.prompt && q.options.filter(Boolean).length >= 2).map(q => ({ ...q, options: q.options.filter(Boolean) }));
   }
 
+  function parseDocxHtml(html) {
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const paragraphs = [...parsed.body.querySelectorAll('p')].map(p => {
+      const text = p.textContent.replace(/\u00a0/g, ' ').trim();
+      const walker = parsed.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      const textNodes = [];
+      while (walker.nextNode()) if (walker.currentNode.textContent.trim()) textNodes.push(walker.currentNode);
+      const bold = textNodes.length > 0 && textNodes.every(node => node.parentElement?.closest('strong,b'));
+      return { text, bold };
+    });
+    const blocks = [];
+    let block = [];
+    for (const paragraph of paragraphs) {
+      if (!paragraph.text) { if (block.length) blocks.push(block); block = []; }
+      else block.push(paragraph);
+    }
+    if (block.length) blocks.push(block);
+
+    const questions = [];
+    const finish = (prompt, options) => {
+      if (!prompt || options.length < 2) return;
+      const answers = options.map(option => option.text.trim());
+      const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
+      questions.push({ prompt: prompt.trim(), options: answers.slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 });
+    };
+    const looksLikePrompt = text => /[?:]\s*$/.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text);
+    for (const sourceBlock of blocks) {
+      let prompt = '', options = [];
+      for (const item of sourceBlock) {
+        if (!prompt) { prompt = item.text; continue; }
+        if (!item.bold && options.length >= 2 && looksLikePrompt(item.text)) {
+          finish(prompt, options); prompt = item.text; options = []; continue;
+        }
+        options.push(item);
+      }
+      finish(prompt, options);
+    }
+    return questions;
+  }
+
   async function extractFile(file) {
     const ext = file.name.split('.').pop().toLowerCase();
     const buffer = await file.arrayBuffer();
@@ -138,7 +178,8 @@
     }
     if (ext === 'docx') {
       if (!window.mammoth) throw new Error('Chưa tải được bộ đọc Word. Hãy kiểm tra kết nối mạng rồi thử lại.');
-      return (await window.mammoth.extractRawText({ arrayBuffer: buffer })).value;
+      const result = await window.mammoth.convertToHtml({ arrayBuffer: buffer });
+      return parseDocxHtml(result.value);
     }
     if (ext === 'pdf') {
       if (!window.pdfjsLib) throw new Error('Chưa tải được bộ đọc PDF. Hãy kiểm tra kết nối mạng rồi thử lại.');

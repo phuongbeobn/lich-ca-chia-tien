@@ -119,8 +119,6 @@
       const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
       return options.length >= 2 ? [{ prompt, options: options.map(option => option.text).slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 }] : [];
     });
-    if (listQuestions.length > 20) return listQuestions;
-
     const paragraphs = [...parsed.body.querySelectorAll('p,li')].filter(item =>
       item.matches('li') ? ![...item.children].some(child => child.matches('ol,ul')) : !item.closest('li')
     ).map(p => {
@@ -147,9 +145,20 @@
       questions.push({ prompt: prompt.trim(), options: answers.slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 });
     };
     const looksLikePrompt = text => /[?:]\s*$/.test(text) || /(?:^|\s)fm\s+là(?:\s|$)/i.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text) || /^(?:hãy\s+cho\s+biết|hãy\s+tính|hãy\s+nêu|mạch\b|muốn\b|một\s+(?:mạch|máy|sợi|anten|đài)\b|các\s+(?:anten|mạch|thiết bị|hệ thống)|trong\s+lĩnh\s+vực|thông\s+tin\b|loại\s+sóng|hiệu\s+ứng|độ\s+|dải\s+tần|trở\s+kháng|anten\b|cho\s+1\s+anten|biết\s+điện\s+áp|nguyên\s+lý|hạn\s+chế|theo\s+icao)/i.test(text);
-    const flatParagraphs = blocks.length ? blocks.flat() : paragraphs;
+    const flatParagraphs = listQuestions.length > 20
+      ? [...parsed.body.querySelectorAll('ol,ul')]
+        .filter(list => !list.parentElement?.closest('li'))
+        .flatMap(list => [...list.children].filter(item => item.matches('li') && ![...item.children].some(child => child.matches('ol,ul'))))
+        .map(item => {
+          const text = item.textContent.replace(/\u00a0/g, ' ').trim();
+          const walker = parsed.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+          const textNodes = [];
+          while (walker.nextNode()) if (walker.currentNode.textContent.trim()) textNodes.push(walker.currentNode);
+          return { text, bold: textNodes.length > 0 && textNodes.every(node => node.parentElement?.closest('strong,b')) };
+        })
+      : blocks.length ? blocks.flat() : paragraphs;
     {
-      const sourceBlock = flatParagraphs.filter(item => !(item.bold && /:\s*$/.test(item.text)));
+      const sourceBlock = flatParagraphs.filter(item => !(item.bold && /:\s*$/.test(item.text)) && !/^BAY HIỆU CHUẨN CHUNG\b/i.test(item.text));
       let prompt = '', options = [];
       for (const item of sourceBlock) {
         if (!prompt) { if (!item.bold && looksLikePrompt(item.text)) prompt = item.text; continue; }
@@ -159,6 +168,15 @@
         options.push(item);
       }
       finish(prompt, options);
+    }
+    if (listQuestions.length > 20) {
+      const seen = new Set(listQuestions.map(q => q.prompt.replace(/\s+/g, ' ').trim().toLocaleLowerCase()));
+      return [...listQuestions, ...questions.filter(q => {
+        const key = q.prompt.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })];
     }
     return questions;
   }

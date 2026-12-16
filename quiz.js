@@ -146,7 +146,7 @@
       const boldOptions = options.map((option, index) => option.bold ? index : -1).filter(index => index >= 0);
       questions.push({ prompt: prompt.trim(), options: answers.slice(0, 8), correct: boldOptions.length === 1 ? boldOptions[0] : -1 });
     };
-    const looksLikePrompt = text => /[?:]\s*$/.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text) || /^(?:hãy\s+cho\s+biết|hãy\s+tính|hãy\s+nêu|mạch\b|fm\s+là\b|muốn\b|một\s+(?:mạch|máy|sợi|anten|đài)\b|các\s+(?:anten|mạch|thiết bị|hệ thống)|trong\s+lĩnh\s+vực|thông\s+tin\b|loại\s+sóng|hiệu\s+ứng|độ\s+|dải\s+tần|trở\s+kháng|anten\b|cho\s+1\s+anten|biết\s+điện\s+áp|nguyên\s+lý|hạn\s+chế|theo\s+icao)/i.test(text);
+    const looksLikePrompt = text => /[?:]\s*$/.test(text) || /(?:^|\s)fm\s+là(?:\s|$)/i.test(text) || /\b(?:là|sau đây|nào)\s*[:?]?\s*$/i.test(text) || /^(?:hãy\s+cho\s+biết|hãy\s+tính|hãy\s+nêu|mạch\b|muốn\b|một\s+(?:mạch|máy|sợi|anten|đài)\b|các\s+(?:anten|mạch|thiết bị|hệ thống)|trong\s+lĩnh\s+vực|thông\s+tin\b|loại\s+sóng|hiệu\s+ứng|độ\s+|dải\s+tần|trở\s+kháng|anten\b|cho\s+1\s+anten|biết\s+điện\s+áp|nguyên\s+lý|hạn\s+chế|theo\s+icao)/i.test(text);
     const flatParagraphs = blocks.length ? blocks.flat() : paragraphs;
     {
       const sourceBlock = flatParagraphs.filter(item => !(item.bold && /:\s*$/.test(item.text)));

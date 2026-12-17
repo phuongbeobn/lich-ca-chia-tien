@@ -523,17 +523,9 @@
     if (user) loadLibrary(); else renderAuthGate();
     client.auth.onAuthStateChange((_event, session) => { user = session?.user || null; if (user) loadLibrary(); else renderAuthGate(); });
     const quizId = new URLSearchParams(window.location.search).get('quiz');
+    // Open a quiz automatically only when the URL is an explicit shared quiz link.
+    // Keep saved answers locally; the user can resume by opening that quiz from the library.
     if (quizId) openById(quizId);
-    else {
-      try {
-        const savedId = readStoredItem(activeProgressKey);
-        const saved = savedId && JSON.parse(readStoredItem(progressKey(savedId)) || 'null');
-        if (saved?.quiz?.id === savedId) {
-          if (saved.quiz.randomSet) openById(savedId);
-          else startQuiz(saved.quiz);
-        }
-      } catch (error) { console.warn('Không khôi phục được quiz đang học.', error); }
-    }
   }
 
   window.addEventListener('pagehide', saveProgress);
